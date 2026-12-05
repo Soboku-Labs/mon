@@ -206,6 +206,19 @@ export class ApiClient {
     return this.request('GET', `/vocabulary/${encodeURIComponent(levelId)}`, { timeoutMs: 30_000 });
   }
 
+  /**
+   * Several levels at once.
+   *
+   * The server has served this since the split and nothing asked for it. It
+   * matters because scope is cumulative: somebody sitting HSK 4 needs four
+   * levels, and four requests to a free-tier server that may be asleep is four
+   * chances to draw the slow one — the first of which has to wake it.
+   */
+  getVocabularyLevels(levelIds: string[]): Promise<{ version: string; levels: VocabularyLevel[] }> {
+    const ids = levelIds.map((id) => encodeURIComponent(id)).join(',');
+    return this.request('GET', `/vocabulary-levels?ids=${ids}`, { timeoutMs: 60_000 });
+  }
+
   // ---------------------------------------------------------------- plumbing
 
   /**

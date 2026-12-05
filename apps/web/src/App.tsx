@@ -2,6 +2,7 @@ import { useEffect, useMemo } from 'react';
 import { useEngine, useAuth, AuthProvider, EngineProvider } from './providers';
 import { SyncProvider } from './sync';
 import { SettingsProvider, useSettings } from './settings';
+import { SyllabusProvider } from './syllabus';
 import { TravelProvider } from './travel';
 import { RouterProvider, matchPath, useRouter } from './router';
 import { ThemeProvider } from './theme';
@@ -40,7 +41,11 @@ export function App() {
         <EngineProvider>
           <SyncProvider>
             <SettingsProvider>
-              <Themed />
+              {/* Inside settings, because which words to fetch is decided by
+                  the language's target level, which settings owns. */}
+              <SyllabusProvider>
+                <Themed />
+              </SyllabusProvider>
             </SettingsProvider>
           </SyncProvider>
         </EngineProvider>
