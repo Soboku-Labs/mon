@@ -34,7 +34,8 @@
     "e2e:signin": "node e2e/signin.mjs",
     "e2e:exits": "node e2e/exits.mjs",
     "e2e:languages": "node e2e/languages.mjs",
-    "e2e:syllabus": "node e2e/syllabus.mjs"
+    "e2e:syllabus": "node e2e/syllabus.mjs",
+    "e2e:vocabulary": "node e2e/vocabulary.mjs"
   },
   "devDependencies": {
     "playwright": "1.56.1",

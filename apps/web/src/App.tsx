@@ -10,6 +10,7 @@ import { Dashboard } from './screens/Dashboard';
 import { Landing } from './screens/Landing';
 import { Review } from './screens/Review';
 import { Words } from './screens/Words';
+import { Vocabulary } from './screens/Vocabulary';
 import { Word } from './screens/Word';
 import { Stats } from './screens/Stats';
 import { Settings } from './screens/Settings';
@@ -103,6 +104,11 @@ const TITLES: { pattern: string; title: string; description?: string }[] = [
   { pattern: '/learn', title: 'Grammar', description: 'Grammar points read first, then practised four ways.' },
   { pattern: '/learn/:id', title: 'Grammar', description: 'A grammar point, with its pattern, examples and the pitfall.' },
   { pattern: '/words', title: 'Words', description: 'Every word in your deck, and how well each one is holding.' },
+  {
+    pattern: '/vocabulary',
+    title: 'Vocabulary',
+    description: 'Every word in the exam syllabus, level by level, and which ones you have memorised.',
+  },
   { pattern: '/word/:id', title: 'Word', description: 'One word: its reading, its meanings and your own notes.' },
   { pattern: '/stats', title: 'Progress', description: 'Retention per skill, your streak and how ready you are for the paper.' },
   { pattern: '/settings', title: 'Settings', description: 'Exam, level, daily amounts and how the app looks.' },
@@ -238,6 +244,7 @@ function Routes() {
 
   if (path === '/learn') return <Learn />;
   if (path === '/words') return <Words />;
+  if (path === '/vocabulary') return <Vocabulary />;
   if (path === '/stats') return <Stats />;
   if (path === '/settings') return <Settings />;
   if (path === '/upcoming') return <Roadmap />;

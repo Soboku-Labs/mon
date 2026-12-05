@@ -162,6 +162,87 @@ a { color: var(--accent); }
   color: var(--ink-muted);
 }
 
+/* ----------------------------------------------------- the syllabus */
+
+.vocab__head { display: flex; flex-direction: column; gap: var(--space-sm); }
+.vocab__count { display: flex; align-items: baseline; gap: var(--space-sm); }
+.vocab__count strong { font-size: var(--text-title); font-weight: var(--weight-strong); }
+.vocab__of { font-size: var(--text-caption); color: var(--ink-muted); }
+
+.level { display: flex; flex-direction: column; gap: var(--space-sm); }
+.level__head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-md);
+  width: 100%;
+  padding: var(--space-sm) 0;
+  background: none;
+  border: 0;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.level__name { font-size: var(--text-heading); font-weight: var(--weight-medium); }
+.level__count { margin-left: auto; font-variant-numeric: tabular-nums; }
+.level__of { color: var(--ink-muted); }
+.level__chevron { color: var(--ink-muted); width: 1em; text-align: center; }
+
+.words { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.words > li + li { border-top: 1px solid var(--surface-raised); }
+.word {
+  display: grid;
+  /* Dot, word, reading, meaning, state. The meaning takes the slack because
+     it is the only one that can be any length. */
+  grid-template-columns: auto auto auto 1fr auto;
+  align-items: baseline;
+  gap: var(--space-md);
+  width: 100%;
+  padding: var(--space-sm) 0;
+  background: none;
+  border: 0;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.word__dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line); align-self: center; }
+.word__dot--mature { background: var(--positive); }
+.word__dot--young { background: var(--good); }
+.word__dot--learning { background: var(--caution); }
+.word__dot--struggling { background: var(--critical); }
+.word__dot--unseen { background: var(--line); }
+.word__target { font-size: 20px; font-weight: var(--weight-medium); }
+.word__reading { font-size: var(--text-caption); color: var(--ink-muted); }
+.word__meaning {
+  font-size: var(--text-caption);
+  color: var(--ink-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.word__band { font-size: var(--text-micro); color: var(--ink-faint); white-space: nowrap; }
+
+/*
+ * On a phone the reading and the meaning stop fitting on one line with the
+ * word and its state, so the row becomes two: the word and its state on top,
+ * the reading and meaning under. The same information, not less of it.
+ */
+@media (max-width: 480px) {
+  .word {
+    grid-template-columns: auto auto 1fr;
+    grid-template-areas:
+      'dot target band'
+      '.   reading meaning';
+    row-gap: 2px;
+  }
+  .word__dot { grid-area: dot; }
+  .word__target { grid-area: target; }
+  .word__band { grid-area: band; text-align: right; }
+  .word__reading { grid-area: reading; }
+  /* Wraps rather than truncating: a definition cut off at the edge of a phone
+     is the one thing on the row that cannot be guessed from the rest of it. */
+  .word__meaning { grid-area: meaning; white-space: normal; }
+}
+
 /* --------------------------------------------------------------- type */
 
 .title { font-size: var(--text-title); font-weight: var(--weight-strong); margin: 0; }

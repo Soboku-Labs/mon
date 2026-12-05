@@ -162,6 +162,16 @@ export type {
 export { countByStatus, filterDeck, sortDeck, summariseDeck } from './deck';
 export type { DeckEntry, DeckFilter, DeckSort, DeckStatus, SummariseDeckOptions } from './deck';
 
+/** The syllabus, word by word, judged on vocabulary alone. */
+export { VOCABULARY_KIND, filterWords, known, syllabusWord, vocabularyProgress } from './vocabulary';
+export type {
+  LevelVocabulary,
+  SyllabusWord,
+  VocabularyProgress,
+  VocabularyProgressOptions,
+  WordFilter,
+} from './vocabulary';
+
 // Sync — how two devices reconcile when both have studied
 export { mergeStateValues } from './sync';
 export type { StateMergeResult } from './sync';

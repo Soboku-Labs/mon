@@ -6,6 +6,7 @@ import {
   findExamLevel,
   getLanguageProfile,
   kindLabel,
+  known,
   type CardKind,
 } from '@language-srs/core';
 import { Scene } from '../components/Scene';
@@ -61,6 +62,21 @@ export function Dashboard() {
    * practice renders no tile, instead of one that says "0%" about something
    * that does not exist for it.
    */
+  /*
+   * The syllabus headline, for the tile.
+   *
+   * The whole per-level breakdown is more work than a tile needs, but it is
+   * the same computation the screen behind the tile does, and doing it here
+   * means the two cannot disagree about how many words are memorised — which
+   * is exactly the sort of thing that goes wrong when a summary gets its own
+   * shortcut arithmetic.
+   */
+  const vocabulary = useMemo(() => {
+    const progress = engine.getVocabularyProgress(profile.languageCode);
+    return { memorised: known(progress.counts), held: progress.held };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [engine, revision, profile.languageCode]);
+
   const writing = useMemo(() => {
     const books = engine.getBooks(profile.languageCode);
     if (books.length === 0) return undefined;
@@ -213,6 +229,19 @@ export function Dashboard() {
             label="Grammar"
             detail={grammarDetail}
             onClick={() => navigate('/learn')}
+          />
+          {/*
+            The syllabus, which is a different question from the deck.
+
+            "Words" is what you are studying and how each one is holding.
+            "Vocabulary" is how much of the exam you have — the thing somebody
+            sitting HSK 4 in March checks, and the one view a paper word list
+            has always given for free.
+          */}
+          <ModeLink
+            label="Vocabulary"
+            detail={`${vocabulary.memorised.toLocaleString()} of ${vocabulary.held.toLocaleString()} memorised`}
+            onClick={() => navigate('/vocabulary')}
           />
           <ModeLink
             label="Words"
