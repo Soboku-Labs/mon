@@ -2692,3 +2692,55 @@ a { color: var(--accent); }
 .exam__option:hover { border-color: var(--line); }
 /* Chosen, not correct: nothing is marked until the paper is handed in. */
 .exam__option--chosen { border-color: var(--accent); background: var(--accent-soft); }
+
+/* ------------------------------------------------------------------ chapter */
+
+.lesson__bar { display: flex; align-items: baseline; gap: var(--space-md); }
+.lesson__chapter { font-size: var(--text-heading); font-weight: var(--weight-medium); }
+.lesson__step {
+  margin-left: auto;
+  font-size: var(--text-caption);
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.teach { display: flex; flex-direction: column; gap: var(--space-md); }
+.teach__form { font-size: 44px; line-height: 1; color: var(--accent); }
+.teach__title { font-size: var(--text-title); font-weight: var(--weight-strong); margin: 0; }
+.teach__pattern {
+  margin: 0;
+  padding: var(--space-sm) var(--space-md);
+  border-radius: var(--radius-lg, 14px);
+  background: var(--surface-raised);
+  font-size: var(--text-body);
+  align-self: flex-start;
+}
+.teach__body { margin: 0; font-size: var(--text-body); line-height: 24px; max-width: 64ch; }
+.teach__example { display: flex; flex-direction: column; gap: 2px; }
+.teach__target { font-size: 22px; font-weight: var(--weight-medium); }
+.teach__reading { font-size: var(--text-caption); color: var(--ink-muted); }
+.teach__gloss { font-size: var(--text-caption); color: var(--ink-muted); }
+
+/*
+ * A card inside a chapter is an interruption, and should read as one.
+ *
+ * Plainer than the review screen's, with its own quiet label: the chapter is
+ * the subject, and a card that arrived with full-screen chrome would be a
+ * second activity rather than a pause inside the first.
+ */
+.lessoncard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  padding: var(--space-xl);
+  border-radius: var(--radius-lg, 14px);
+  background: var(--surface);
+  border: 1px dashed var(--line);
+}
+.lessoncard__target { font-size: 38px; font-weight: var(--weight-medium); }
+.lessoncard__reading { font-size: var(--text-body); color: var(--ink-muted); }
+.lessoncard__meaning { font-size: var(--text-body); }
+
+/* Marked, once the check has been handed in. */
+.exam__option--right { border-color: var(--positive); background: color-mix(in srgb, var(--positive) 12%, var(--surface)); }
+.exam__option--wrong { border-color: var(--critical); background: color-mix(in srgb, var(--critical) 12%, var(--surface)); }

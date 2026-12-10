@@ -8,6 +8,7 @@ import {
   achievementsFor,
   earnedCount,
   findMinimalPairs,
+  nextLessonChapter,
   getToneSystem,
   kindLabel,
   known,
@@ -105,6 +106,15 @@ export function Dashboard() {
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [engine, revision, profile.languageCode, profile.targetLevelId]);
+
+  /** What the chapter button says, which depends on whether one is under way. */
+  const chapterLabel = useMemo(() => {
+    const points = getGrammarPoints(profile.languageCode);
+    const next = nextLessonChapter(points, (id) => engine.isGrammarLearned(id));
+    if (!next) return 'Study';
+    return engine.isGrammarLearned(next.id) ? 'Next chapter' : `Chapter: ${next.title}`;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [engine, revision, profile.languageCode]);
 
   const writing = useMemo(() => {
     const books = engine.getBooks(profile.languageCode);
@@ -211,9 +221,33 @@ export function Dashboard() {
       </Rise>
 
       <Rise index={2}>
+        {/*
+          A chapter, not a queue.
+          
+          This was one white button reading "Study" that went straight to
+          flashcards, with everything else a tile underneath — so cards were
+          not a study format, they were the only one anybody was pushed into.
+          The chapter teaches first, drills what it taught, interrupts itself
+          with cards from this same queue, and checks itself at the end.
+
+          Reviewing is still here, one line down and in muted ink. It is the
+          right thing to want on a day with no time, and the wrong thing to
+          put first.
+        */}
         <BigButton
-          label={goal.complete ? 'Study ahead' : goal.done > 0 ? 'Keep going' : 'Study'}
-          {...(waiting > 0 ? { hint: describeMix(queue.kindMix) } : {})}
+          label={chapterLabel}
+          hint={waiting > 0 ? `grammar, then ${waiting} waiting` : 'grammar and practice'}
+          onClick={() => navigate('/lesson')}
+        />
+        <TextButton
+          label={
+            goal.complete
+              ? 'Review ahead'
+              : waiting > 0
+                ? `Just review — ${waiting} waiting`
+                : 'Just review'
+          }
+          muted
           onClick={() => navigate('/review')}
         />
       </Rise>
