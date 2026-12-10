@@ -48,7 +48,7 @@ console.log('  404.html  from index.html, so deep links boot the app');
  * from a search, and several need an account, so listing them would invite
  * crawlers to spend the site's budget on soft-404s.
  */
-const siteUrl = (process.env.WEB_SITE_URL ?? 'https://soboku-labs.github.io/language-srs/').replace(/\/*$/, '/');
+const siteUrl = (process.env.WEB_SITE_URL ?? 'https://soboku-labs.github.io/mon/').replace(/\/*$/, '/');
 const ROUTES = [
   { path: '', changefreq: 'weekly', priority: '1.0' },
   { path: 'upcoming', changefreq: 'weekly', priority: '0.5' },
