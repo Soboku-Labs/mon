@@ -85,7 +85,7 @@ export function Learn() {
   const done = groups.reduce((sum, group) => sum + group.learned, 0);
 
   return (
-    <Screen>
+    <Screen wide>
       <Rise index={0}>
         <Caption>
           {total === 0

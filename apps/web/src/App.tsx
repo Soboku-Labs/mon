@@ -149,6 +149,15 @@ function Chrome() {
   const titled = TITLES.find((candidate) => matchPath(candidate.pattern, path));
 
   /*
+   * The bar has to sit over the same column as the screen under it.
+   *
+   * It is a separate element with its own max-width, so widening a screen
+   * without widening its bar leaves the back arrow and the title indented
+   * into the middle of the page while the content starts further left.
+   */
+  const wide = WIDE.some((pattern) => matchPath(pattern, path));
+
+  /*
    * Nothing is redirected to sign-in any more.
    *
    * The front page used to bounce a first-time visitor straight to a password
@@ -186,7 +195,7 @@ function Chrome() {
           urgent, being in the demo is a standing condition. */}
       <DemoBanner />
       {titled ? (
-        <header className="chrome">
+        <header className={`chrome${wide ? ' chrome--wide' : ''}`}>
           <button type="button" className="chrome__back" onClick={back} aria-label="Go back">
             ‹
           </button>
@@ -213,6 +222,15 @@ function Redirect({ to }: { to: string }) {
  * and what is coming next, which is a page about the product rather than part
  * of it.
  */
+/**
+ * Screens that are lists or data rather than reading.
+ *
+ * Kept beside the titles because they are the same kind of fact about a
+ * route, and because the bar above a screen has to be told separately — the
+ * one place this could drift out of step with the screens themselves.
+ */
+const WIDE = ['/words', '/vocabulary', '/learn', '/stats'];
+
 const OPEN = new Set(['', '/', '/sign-in', '/upcoming']);
 
 function Routes() {

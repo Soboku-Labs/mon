@@ -52,7 +52,7 @@ export function Words() {
   );
 
   return (
-    <Screen>
+    <Screen wide>
       <Rise index={0}>
         <div className="stack">
           <input

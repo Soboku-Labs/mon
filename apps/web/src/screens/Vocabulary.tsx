@@ -94,7 +94,7 @@ export function Vocabulary() {
   const memorised = known(progress.counts);
 
   return (
-    <Screen>
+    <Screen wide>
       <Rise index={0}>
         <div className="vocab__head">
           <span className="vocab__count">

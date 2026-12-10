@@ -28,13 +28,28 @@ export function Screen({
   children,
   flush = false,
   layer,
+  wide = false,
 }: {
   children: ReactNode;
   flush?: boolean;
   layer?: 'door' | 'day' | 'loop';
+  /**
+   * A screen of lists or data rather than of reading.
+   *
+   * The default measure is the right one for prose and the wrong one for the
+   * vocabulary list, which is five hundred rows scrolled through a column
+   * with more empty margin than content either side of it. Opt in rather than
+   * widen everything: the review loop and the word page are narrow on
+   * purpose.
+   */
+  wide?: boolean;
 }) {
   return (
-    <main className={`screen${flush ? ' screen--flush' : ''}${layer ? ` screen--${layer}` : ''}`}>
+    <main
+      className={`screen${flush ? ' screen--flush' : ''}${layer ? ` screen--${layer}` : ''}${
+        wide ? ' screen--wide' : ''
+      }`}
+    >
       {children}
     </main>
   );

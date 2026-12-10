@@ -113,6 +113,34 @@ a { color: var(--accent); }
 .screen--flush { padding-left: 0; padding-right: 0; }
 .screen--fill { gap: 0; }
 
+/*
+ * Lists and data take the room. Reading does not.
+ *
+ * One measure used to govern every screen, on the entirely correct grounds
+ * that a line of text 900px wide is harder to read than one at 700. The flaw
+ * was applying that to screens which are not text: the vocabulary list is
+ * five hundred rows, and scrolling it through an 820px slot with 860px of
+ * empty margin either side is the measure argument used where it does not
+ * hold. At 1680px the app was using a third to a half of the window.
+ *
+ * So the measure stays for prose and widens for lists — and anything inside a
+ * wide screen that *is* prose gets the measure back, below.
+ */
+.screen--wide { max-width: var(--page-wide, var(--page)); }
+
+/*
+ * Prose inside a wide screen keeps a readable line.
+ *
+ * Without this, widening the shell quietly widens every caption and paragraph
+ * on it to the full width — which is the thing the original single measure
+ * existed to prevent, reintroduced by the fix for it.
+ */
+.screen--wide .caption,
+.screen--wide .prose,
+.screen--wide .section > p,
+.screen--wide .origin__body,
+.screen--wide .ask__answer { max-width: 68ch; }
+
 .row { display: flex; align-items: center; gap: var(--space-lg); }
 .row--between { justify-content: space-between; }
 .row--center { justify-content: center; }
@@ -755,6 +783,16 @@ a { color: var(--accent); }
   padding: calc(var(--space-md) + env(safe-area-inset-top)) var(--space-xl) var(--space-md);
   background: var(--canvas);
 }
+/*
+ * Declared after `.chrome`, which is the whole reason it works.
+ *
+ * It was first written next to `.screen--wide` three hundred lines above,
+ * where it had the same specificity as `.chrome` and lost on source order —
+ * so the bar stayed at the reading width while the screen under it widened,
+ * and the back arrow sat indented into the middle of the page.
+ */
+.chrome--wide { max-width: var(--page-wide, var(--page)); }
+
 .chrome__back { font-size: 26px; line-height: 1; color: var(--ink); padding: 0 var(--space-xs); }
 .chrome__title { font-size: var(--text-heading); font-weight: var(--weight-strong); }
 .chrome + .screen { padding-top: 0; }
@@ -1500,7 +1538,7 @@ a { color: var(--accent); }
 }
 
 @media (min-width: 1024px) {
-  :root { --page: 760px; }
+  :root { --page: 760px; --page-wide: 940px; }
 
   /* The doors take the full width of the screen; the reading below does not. */
   .screen--door { max-width: none; }
@@ -1554,9 +1592,36 @@ a { color: var(--accent); }
 }
 
 @media (min-width: 1440px) {
-  :root { --page: 820px; }
+  :root { --page: 820px; --page-wide: 1180px; }
   .topbar, .resume, .below { max-width: 1280px; }
   .window__name { font-size: 34px; }
+
+  /*
+    Two columns of words, where there are hundreds of them.
+    
+    Not balanced columns: a 500-row list split down the middle means scrolling
+    to the bottom and back to the top, which is worse than a long single
+    column. A grid fills left-to-right, so reading order is still reading
+    order and twice as much of the list is on screen.
+  */
+  .screen--wide .words,
+  .screen--wide .deck {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: var(--space-xxl);
+  }
+  /* The rule between rows belongs to the row, not to the column edge. */
+  .screen--wide .words > li + li,
+  .screen--wide .deck > li + li { border-top: 0; }
+  .screen--wide .words > li,
+  .screen--wide .deck > li { border-top: 1px solid var(--surface-raised); }
+
+  /* Grammar points are cards, and three fit where two did. */
+  .screen--wide .points { display: grid; grid-template-columns: repeat(3, 1fr); }
+}
+
+@media (min-width: 1800px) {
+  :root { --page-wide: 1320px; }
 }
 
 /* ------------------------------------------------------------- the grammar

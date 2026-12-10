@@ -110,6 +110,56 @@ for (const [w,h,name] of SIZES) {
   console.log(`${name.padEnd(13)} ${String(w).padStart(4)}x${h}  ${flags.length ? '⚠ ' + flags.join('; ') : 'ok'}`);
   await ctx.close();
 }
+/*
+ * Width used, not only width overflowed.
+ *
+ * Everything above asks whether anything spills out of a narrow screen. The
+ * opposite failure is just as real and nothing was watching it: every screen
+ * was one centred column at the reading measure, so on a 1680px display the
+ * app used a third to a half of the window and a list of five hundred words
+ * scrolled through an 820px slot with more empty margin than content.
+ *
+ * Asserted as a floor rather than an exact width so a later design can change
+ * the number without this failing, and the chrome is checked against the
+ * screen because they are separate elements with separate max-widths — which
+ * is exactly how the bar ended up indented into the middle of the page while
+ * the content under it started further left.
+ */
+console.log('\nwide screens use the room');
+{
+  const ctx = await browser.newContext({ viewport: { width: 1680, height: 1000 } });
+  const page = await ctx.newPage();
+  await page.goto(`${BASE}/sign-in`, { waitUntil: 'networkidle' });
+  await page.waitForTimeout(500);
+  await page.locator('.testcreds').click();
+  await page.locator('form .button').first().click();
+  await page.waitForTimeout(6000);
+
+  for (const route of ['/vocabulary', '/words', '/learn', '/stats']) {
+    await page.goto(`${BASE}${route}`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(1200);
+    const m = await page.evaluate(() => {
+      const screen = document.querySelector('.screen');
+      const chrome = document.querySelector('.chrome');
+      if (!screen) return null;
+      const s = screen.getBoundingClientRect();
+      return {
+        used: Math.round((s.width / window.innerWidth) * 100),
+        aligned: !chrome || Math.abs(chrome.getBoundingClientRect().left - s.left) <= 1,
+      };
+    });
+
+    const ok = m && m.used >= 60 && m.aligned;
+    if (!ok) {
+      failures.push(
+        `${route} at 1680: uses ${m?.used}% of the width${m?.aligned ? '' : ', bar not aligned with content'}`,
+      );
+    }
+    console.log(`${route.padEnd(13)} uses ${String(m?.used).padStart(3)}%  bar ${m?.aligned ? 'aligned' : 'MISALIGNED'}  ${ok ? 'ok' : '⚠'}`);
+  }
+  await ctx.close();
+}
+
 console.log('\npage errors:', bad.length ? bad.join('\n  ') : 'none');
 console.log(failures.length === 0 && bad.length === 0 ? '\nPASS' : `\nFAIL\n- ${[...failures, ...bad].join('\n- ')}`);
 await browser.close();
