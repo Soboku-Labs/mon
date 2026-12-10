@@ -50,7 +50,7 @@ jobs:
       # React Native runtime is the point — it is simply not what the web
       # should be served from.
       #
-      # Sets the /language-srs sub-path, then writes .nojekyll and 404.html.
+      # Writes .nojekyll and 404.html; the sub-path is worked out below.
       # The 404 is a copy of index.html, which is what makes a deep link such as
       # /stats boot the app instead of showing Pages' own not-found page.
       #
@@ -59,10 +59,54 @@ jobs:
       # so calling it a secret would only be theatre. Leave it unset and the
       # build still succeeds — the app simply has no API to sign in against and
       # says so, which is the right behaviour for a fork with no server.
+      # Where Pages will actually serve this, worked out from the repository
+      # rather than written down.
+      #
+      # It was written down, as /language-srs/, and then the repository was
+      # renamed to `mon`. Pages moved to /mon/ and the build kept emitting
+      # asset URLs under /language-srs/, so every script and stylesheet 404'd
+      # and the site opened as a blank page. The deploy went green throughout:
+      # nothing in it ever fetched the page it had just published.
+      #
+      # The repository knows its own name, so that is where the name comes
+      # from now. A rename cannot break it again.
+      - name: Work out where Pages serves this
+        run: |
+          owner=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          name="${{ github.event.repository.name }}"
+          # A user or organisation site lives at the root, not under its name.
+          if [ "$name" = "$owner.github.io" ]; then base=/; else base="/$name/"; fi
+          echo "WEB_BASE_URL=$base" >> "$GITHUB_ENV"
+          echo "WEB_SITE_URL=https://$owner.github.io$base" >> "$GITHUB_ENV"
+          echo "Serving from https://$owner.github.io$base"
+
       - name: Build web
         env:
           VITE_API_URL: ${{ vars.API_URL }}
         run: npm run web:pages
+
+      # Does the page it just built actually reference files that exist?
+      #
+      # Every deploy before this one went green while publishing a blank page:
+      # nothing in the pipeline ever looked at the output. A build is not a
+      # deploy and a green deploy is not a working site, and the gap between
+      # those two is where a renamed repository lived for a day.
+      - name: Check the built page points at files that exist
+        run: |
+          cd apps/web/dist
+          missing=0
+          for ref in $(grep -oE '(src|href)="[^"]+\.(js|css|svg|webmanifest)"' index.html \
+                       | sed -E 's/.*"(.*)"/\1/'); do
+            case "$ref" in http*) continue;; esac
+            # Strip the base so the reference resolves against this directory.
+            path="${ref#${WEB_BASE_URL}}"
+            if [ ! -f "$path" ]; then
+              echo "::error::index.html references $ref but $path is not in the build"
+              missing=$((missing + 1))
+            fi
+          done
+          [ "$missing" -eq 0 ] || exit 1
+          echo "every asset referenced by index.html is present"
 
       - uses: actions/configure-pages@v5
 

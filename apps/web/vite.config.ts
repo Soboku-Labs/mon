@@ -13,7 +13,7 @@ import react from '@vitejs/plugin-react';
  * build with nothing configured is still correct for the deployment that
  * actually exists.
  */
-const SITE_URL = (process.env.WEB_SITE_URL ?? 'https://soboku-labs.github.io/language-srs/').replace(
+const SITE_URL = (process.env.WEB_SITE_URL ?? 'https://soboku-labs.github.io/mon/').replace(
   /\/*$/,
   '/',
 );
