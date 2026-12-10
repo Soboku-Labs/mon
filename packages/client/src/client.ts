@@ -4,7 +4,12 @@ import type {
   AuthErrorCode,
   AuthResult,
   AuthSessionInfo,
+  GeneratedGrammarPoint,
   LanguageSettings,
+  LexicalEntry,
+  TutorAnswer,
+  TutorContext,
+  WordOrigin,
   LanguageSettingsPatch,
   PublicUser,
   StudySessionRecord,
@@ -65,6 +70,13 @@ export interface StateConflictResult {
   conflict: true;
   current: AccountState;
 }
+
+/** The fields the origins endpoint reads off an entry. */
+export type OriginEntry = Pick<
+  LexicalEntry,
+  'id' | 'languageCode' | 'target' | 'reading' | 'meanings' | 'levelIds'
+> &
+  Partial<Pick<LexicalEntry, 'partOfSpeech' | 'components'>>;
 
 export class ApiClient {
   private readonly baseUrl: string;
@@ -204,6 +216,78 @@ export class ApiClient {
     // A level is half a megabyte at worst and arrives over whatever connection a
     // phone has, so it gets longer than the default.
     return this.request('GET', `/vocabulary/${encodeURIComponent(levelId)}`, { timeoutMs: 30_000 });
+  }
+
+  /**
+   * Several levels at once.
+   *
+   * The server has served this since the split and nothing asked for it. It
+   * matters because scope is cumulative: somebody sitting HSK 4 needs four
+   * levels, and four requests to a free-tier server that may be asleep is four
+   * chances to draw the slow one — the first of which has to wake it.
+   */
+  getVocabularyLevels(levelIds: string[]): Promise<{ version: string; levels: VocabularyLevel[] }> {
+    const ids = levelIds.map((id) => encodeURIComponent(id)).join(',');
+    return this.request('GET', `/vocabulary-levels?ids=${ids}`, { timeoutMs: 60_000 });
+  }
+
+  // ------------------------------------------------------------------- grammar
+
+  /**
+   * Grammar notes for one exam level.
+   *
+   * Public, and slow on a miss: writing a level is the longest generation in
+   * the app, so the timeout is generous and the app asks for one level at a
+   * time rather than the whole track.
+   */
+  getGrammar(levelId: string): Promise<{ levelId: string; points: GeneratedGrammarPoint[] }> {
+    return this.request('GET', `/grammar/${encodeURIComponent(levelId)}`, { timeoutMs: 120_000 });
+  }
+
+  /** One more batch for a level that already has some. */
+  extendGrammar(levelId: string): Promise<{ levelId: string; points: GeneratedGrammarPoint[] }> {
+    return this.request('POST', `/grammar/${encodeURIComponent(levelId)}/extend`, {
+      timeoutMs: 120_000,
+    });
+  }
+
+  // ------------------------------------------------------------------- origins
+
+  /**
+   * Where a word comes from.
+   *
+   * Unauthenticated, because it is published content rather than anybody's
+   * account data — the structure of 医院 is the same for every learner, which
+   * is also why the server caches one copy for all of them. The entry is sent
+   * rather than named so that a learner's own imported words work too.
+   */
+  getOrigin(entry: OriginEntry): Promise<WordOrigin> {
+    // Generous: a cache miss means a model is writing a paragraph.
+    return this.request('POST', '/origins', { body: { entry }, timeoutMs: 45_000 });
+  }
+
+  // --------------------------------------------------------------------- tutor
+
+  /**
+   * What this server can actually do.
+   *
+   * Asked before either feature is offered anywhere. A server with no model is
+   * not broken — it is the server this app was built against for its whole
+   * life — so the screens simply do not show a way to ask for something that
+   * cannot be delivered.
+   */
+  getAiAvailability(): Promise<{ teacher: boolean; origins: boolean; grammar: boolean }> {
+    return this.request('GET', '/ai');
+  }
+
+  askTutor(token: string, context: TutorContext, question: string): Promise<TutorAnswer> {
+    // Longer than the default: a model composing a few sentences is slower
+    // than a database read, and the screen says it is thinking.
+    return this.request('POST', '/tutor/ask', {
+      token,
+      body: { context, question },
+      timeoutMs: 45_000,
+    });
   }
 
   // ---------------------------------------------------------------- plumbing

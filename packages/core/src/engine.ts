@@ -1,6 +1,7 @@
 import { buildQuestion, type AnswerMode, type Question } from './answer';
 import { createCard, generateCards } from './cards/factory';
 import { summariseDeck, type DeckEntry } from './deck';
+import { vocabularyProgress, type VocabularyProgress } from './vocabulary';
 import { SEED_ENTRIES } from './data/seed';
 import { findExamLevel, findExamTrack, getExamTrack, getLevelIdsInScope } from './exams';
 import { getJourney, type Journey } from './journey';
@@ -964,6 +965,27 @@ export class StudyEngine {
       cards: this.getAllCards(code),
       now,
       targetLevelId: profile.targetLevelId,
+    });
+  }
+
+  /**
+   * The syllabus in scope, level by level, judged on vocabulary alone.
+   *
+   * Separate from `getDeck` because they answer different questions. The deck
+   * is "what am I studying and what will trip me up", across every skill. This
+   * is "how much of HSK 4 do I know", which is the question somebody sitting
+   * the paper actually has, and it is about recognising words rather than
+   * about handwriting them.
+   */
+  getVocabularyProgress(
+    code: LanguageCode = this.meta.activeLanguage,
+    now: Timestamp = this.now(),
+  ): VocabularyProgress {
+    return vocabularyProgress({
+      entries: this.getEntries(code),
+      cards: this.getAllCards(code),
+      targetLevelId: this.getProfile(code).targetLevelId,
+      now,
     });
   }
 

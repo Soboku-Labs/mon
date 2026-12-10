@@ -7,6 +7,8 @@ import {
   kindLabel,
   type Card,
 } from '@language-srs/core';
+import { AskTeacher } from '../components/AskTeacher';
+import { Origin } from '../components/Origin';
 import { useEngine } from '../providers';
 import { useRouter } from '../router';
 import { BigButton, Caption, Rise, Row, Screen, Section, TextButton, Title, ToneText } from '../ui';
@@ -87,7 +89,39 @@ export function Word({ id }: { id: string }) {
         </Rise>
       ) : null}
 
+      {/*
+        Above the cards, below the word.
+
+        A word page answers "what does this mean" perfectly well and has never
+        answered "but why". Putting the teacher here, rather than at the
+        bottom, is the claim that the second question is the more interesting
+        one once you have looked a word up at all.
+      */}
+      {/*
+        The two things worth wanting beyond the definition, side by side and
+        looking the same: where the word came from, and somebody to ask. Both
+        are one quiet line until pressed.
+      */}
       <Rise index={2}>
+        <Origin entry={entry} />
+      </Rise>
+
+      <Rise index={2}>
+        <AskTeacher
+          context={{
+            languageCode: entry.languageCode,
+            word: {
+              target: entry.target,
+              reading: entry.reading,
+              meanings: entry.meanings,
+              ...(entry.partOfSpeech ? { partOfSpeech: entry.partOfSpeech } : {}),
+            },
+            ...(level ? { levelId: level.id } : {}),
+          }}
+        />
+      </Rise>
+
+      <Rise index={3}>
         <Section title={`${cards.length} card${cards.length === 1 ? '' : 's'}`}>
           {cards.length === 0 ? (
             <Caption>
@@ -100,7 +134,7 @@ export function Word({ id }: { id: string }) {
         </Section>
       </Rise>
 
-      <Rise index={3}>
+      <Rise index={4}>
         <Section title="Your note">
           <NoteEditor
             value={entry.mnemonic ?? ''}
@@ -110,7 +144,7 @@ export function Word({ id }: { id: string }) {
       </Rise>
 
       {struggling.length > 0 ? (
-        <Rise index={4}>
+        <Rise index={5}>
           <Section title="Not sticking">
             {struggling.map((candidate) => (
               <div key={candidate.card.id} className="detail">
@@ -149,7 +183,7 @@ export function Word({ id }: { id: string }) {
         </Rise>
       ) : null}
 
-      <Rise index={5}>
+      <Rise index={6}>
         <Row>
           {dueCard ? (
             <TextButton

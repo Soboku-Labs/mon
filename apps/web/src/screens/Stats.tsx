@@ -82,7 +82,7 @@ export function Stats() {
   }, [struggling]);
 
   return (
-    <Screen>
+    <Screen wide>
       {/*
         Every language you have opened, with the one you are reading at the
         front. Only shown when there is more than one — a switcher with a

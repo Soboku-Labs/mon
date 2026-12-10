@@ -11,6 +11,7 @@ import {
 import { SyncStatus } from '../components/SyncStatus';
 import { useAuth, useEngine } from '../providers';
 import { useSettings } from '../settings';
+import { useSyllabus } from '../syllabus';
 import { DateField } from '../components/DateField';
 import { Maker } from '../components/Maker';
 import { useRouter } from '../router';
@@ -39,6 +40,7 @@ export function Settings() {
     error,
   } = useSettings();
   const { account, synced, demo, canSignIn, signOut } = useAuth();
+  const syllabus = useSyllabus();
   const { navigate } = useRouter();
 
   const code = engine.activeLanguage;
@@ -169,7 +171,32 @@ export function Settings() {
                 label="In your deck"
                 value={`${available.toLocaleString()} word${available === 1 ? '' : 's'}`}
               />
-              {shortfall > 0 ? (
+              {/*
+                The shortfall, only once it is actually news.
+
+                This used to be the normal state of the screen: a 27-word deck
+                against a 500-word exam, reported as "473 of the exam's words
+                are not in your deck yet" with a file picker underneath — the
+                app asking the learner to go and find the HSK word list it was
+                already serving from its own API. The words arrive on their own
+                now, so while they are arriving this says so, and the shortfall
+                means what it was always supposed to mean: the syllabus is here
+                and something is genuinely missing from it.
+              */}
+              {syllabus.state.phase === 'loading' ? (
+                <Caption loud>
+                  Fetching this level&rsquo;s words
+                  {syllabus.state.levels > 1 ? ` — ${syllabus.state.levels} levels` : ''}…
+                </Caption>
+              ) : syllabus.state.phase === 'failed' ? (
+                <>
+                  <Caption>
+                    The word list did not arrive: {syllabus.state.error}. You can study what is
+                    here in the meantime.
+                  </Caption>
+                  <TextButton label="Try again" onClick={() => void syllabus.ensure()} />
+                </>
+              ) : shortfall > 0 ? (
                 <>
                   <Caption>
                     {available === 0

@@ -162,6 +162,45 @@ export type {
 export { countByStatus, filterDeck, sortDeck, summariseDeck } from './deck';
 export type { DeckEntry, DeckFilter, DeckSort, DeckStatus, SummariseDeckOptions } from './deck';
 
+/** Grammar for the levels nobody wrote: generated per level, grounded in its words. */
+export { buildGrammarRequest, parseGrammarPoints } from './grammar/generate';
+export type { GeneratedGrammarPoint } from './grammar/generate';
+
+/** Where a word comes from: structure, why, history. Generated once, shared by all. */
+export { buildOriginRequest, hasOrigin, parseOrigin } from './origins';
+export type { WordOrigin } from './origins';
+
+/** The teacher, answerable: the prompt contract, built and tested without a socket. */
+export {
+  TUTOR_QUESTION_MAX,
+  buildTutorRequest,
+  checkQuestion,
+  suggestedQuestions,
+} from './tutor';
+export type { TutorAnswer, TutorContext, TutorRequest } from './tutor';
+
+/** A mock paper in the exam's published shape — never a reproduction of a real one. */
+export { buildMockExam, canSitExam, markExam } from './exam';
+export type { ExamQuestion, ExamQuestionKind, ExamResult, MockExam } from './exam';
+
+/** Tones, taught: minimal pairs from the deck and what a word is actually said as. */
+export { applySandhi, findMinimalPairs, findSandhiWords, hasSandhi, toneless } from './tones';
+export type { MinimalPairGroup, SandhiChange, SandhiResult } from './tones';
+
+/** What you have actually done — derived from the deck, never stored. */
+export { achievementsFor, earnedCount, levelsInScope, nextAchievement } from './achievements';
+export type { Achievement, AchievementInput, AchievementKind } from './achievements';
+
+/** The syllabus, word by word, judged on vocabulary alone. */
+export { VOCABULARY_KIND, filterWords, known, syllabusWord, vocabularyProgress } from './vocabulary';
+export type {
+  LevelVocabulary,
+  SyllabusWord,
+  VocabularyProgress,
+  VocabularyProgressOptions,
+  WordFilter,
+} from './vocabulary';
+
 // Sync — how two devices reconcile when both have studied
 export { mergeStateValues } from './sync';
 export type { StateMergeResult } from './sync';
