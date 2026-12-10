@@ -5,6 +5,8 @@ import type {
   AuthResult,
   AuthSessionInfo,
   LanguageSettings,
+  TutorAnswer,
+  TutorContext,
   LanguageSettingsPatch,
   PublicUser,
   StudySessionRecord,
@@ -217,6 +219,30 @@ export class ApiClient {
   getVocabularyLevels(levelIds: string[]): Promise<{ version: string; levels: VocabularyLevel[] }> {
     const ids = levelIds.map((id) => encodeURIComponent(id)).join(',');
     return this.request('GET', `/vocabulary-levels?ids=${ids}`, { timeoutMs: 60_000 });
+  }
+
+  // --------------------------------------------------------------------- tutor
+
+  /**
+   * Whether this server has a teacher behind it.
+   *
+   * Asked before the feature is offered anywhere. A server with no key is not
+   * broken — it is the server this app was built against for its whole life —
+   * so the screens simply do not show a way to ask a question that cannot be
+   * answered.
+   */
+  getTutorAvailability(): Promise<{ available: boolean }> {
+    return this.request('GET', '/tutor');
+  }
+
+  askTutor(token: string, context: TutorContext, question: string): Promise<TutorAnswer> {
+    // Longer than the default: a model composing a few sentences is slower
+    // than a database read, and the screen says it is thinking.
+    return this.request('POST', '/tutor/ask', {
+      token,
+      body: { context, question },
+      timeoutMs: 45_000,
+    });
   }
 
   // ---------------------------------------------------------------- plumbing

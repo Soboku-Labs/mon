@@ -162,6 +162,15 @@ export type {
 export { countByStatus, filterDeck, sortDeck, summariseDeck } from './deck';
 export type { DeckEntry, DeckFilter, DeckSort, DeckStatus, SummariseDeckOptions } from './deck';
 
+/** The teacher, answerable: the prompt contract, built and tested without a socket. */
+export {
+  TUTOR_QUESTION_MAX,
+  buildTutorRequest,
+  checkQuestion,
+  suggestedQuestions,
+} from './tutor';
+export type { TutorAnswer, TutorContext, TutorRequest } from './tutor';
+
 /** The syllabus, word by word, judged on vocabulary alone. */
 export { VOCABULARY_KIND, filterWords, known, syllabusWord, vocabularyProgress } from './vocabulary';
 export type {

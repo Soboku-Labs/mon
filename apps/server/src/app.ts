@@ -1,11 +1,12 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import type { StudySessionRecord } from '@language-srs/core';
+import { CARD_KINDS, LANGUAGE_CODES, type StudySessionRecord, type TutorContext } from '@language-srs/core';
 import { bearerFrom } from './crypto/tokens.ts';
 import { ApiError } from './http/errors.ts';
 import { Router, readJsonBody, type RouteContext, type RouteResult } from './http/router.ts';
 import { AuthService, toPublicUser } from './services/auth.ts';
 import { SettingsService } from './services/settings.ts';
 import { StateConflictError, StateService } from './services/state.ts';
+import { TutorService } from './services/tutor.ts';
 import type { VocabularyService } from './services/vocabulary.ts';
 import type { ServerStore, SessionRecord, UserRecord } from './store/types.ts';
 
@@ -33,6 +34,13 @@ export interface AppOptions {
   /** Body limits, in bytes. State sync legitimately carries an account. */
   maxBodyBytes?: { default: number; state: number };
   authOptions?: { maxFailedAttempts?: number; lockoutMinutes?: number };
+  /**
+   * The teacher's model.
+   *
+   * Optional in the same way vocabulary is: a server with no key still serves
+   * accounts and decks, and the app asks before it offers the feature.
+   */
+  tutor?: TutorService;
 }
 
 interface Authenticated {
@@ -53,6 +61,7 @@ export function createApp(options: AppOptions): Server {
   const auth = new AuthService({ store: options.store, now, ...(options.authOptions ?? {}) });
   const state = new StateService(options.store);
   const settings = new SettingsService(options.store);
+  const tutor = options.tutor ?? new TutorService();
   const limits = options.maxBodyBytes ?? { default: 256 * 1024, state: 16 * 1024 * 1024 };
   const allowedOrigins = options.allowedOrigins ?? ['*'];
 
@@ -202,6 +211,35 @@ export function createApp(options: AppOptions): Server {
 
     const merged = await state.addStudySessions(user.id, incoming.map(asStudySession));
     return { status: 200, body: { sessions: merged } };
+  });
+
+  // ------------------------------------------------------------------ tutor
+  //
+  // Authenticated, because it spends money per call and because the rate limit
+  // has to be attributable to somebody.
+
+  /*
+   * Asked before the feature is offered.
+   *
+   * The app has always had to work with no server; a server with no key is the
+   * same shape of problem one level in. Screens that cannot deliver an answer
+   * do not show a way to ask for one — what they must never do is offer it and
+   * then fail.
+   */
+  router.get('/tutor', async () => ({
+    status: 200,
+    body: { available: tutor.configured },
+    cache: 'short' as const,
+  }));
+
+  router.post('/tutor/ask', async (context) => {
+    const { user } = await require(context);
+    const input = asObject(context.body);
+
+    const question = typeof input.question === 'string' ? input.question : '';
+    const tutorContext = asTutorContext(input.context);
+
+    return { status: 200, body: await tutor.ask(user.id, tutorContext, question) };
   });
 
   // ------------------------------------------------------------- vocabulary
@@ -436,4 +474,60 @@ function asStudySession(value: unknown): StudySessionRecord {
     ...(optionalString(object.device) ? { device: optionalString(object.device) } : {}),
     ...(object.derived === true ? { derived: true } : {}),
   };
+}
+
+/**
+ * What the app may say about the card it is asking about.
+ *
+ * Everything here is context the client already has on screen, so it is cheap
+ * to send and there is nothing to look up. It is still a request body from the
+ * open internet, so every field is checked and anything unrecognised is
+ * dropped rather than passed along — the one thing that must not happen is a
+ * caller shaping the prompt by sending fields of their own.
+ */
+function asTutorContext(value: unknown): TutorContext {
+  const object = asObject(value);
+
+  const languageCode = LANGUAGE_CODES.find((code) => code === object.languageCode);
+  if (!languageCode) {
+    throw new ApiError(400, 'bad_request', 'Missing or unknown "languageCode".');
+  }
+
+  const word = object.word === undefined ? undefined : asObject(object.word);
+  const cardKind = CARD_KINDS.find((kind) => kind === object.cardKind);
+
+  return {
+    languageCode,
+    ...(word
+      ? {
+          word: {
+            target: clip(asString(word.target, 'word.target')),
+            reading: clip(typeof word.reading === 'string' ? word.reading : ''),
+            meanings: (Array.isArray(word.meanings) ? word.meanings : [])
+              .filter((meaning): meaning is string => typeof meaning === 'string')
+              .slice(0, 5)
+              .map(clip),
+            ...(optionalString(word.partOfSpeech)
+              ? { partOfSpeech: clip(word.partOfSpeech as string) }
+              : {}),
+          },
+        }
+      : {}),
+    ...(cardKind ? { cardKind } : {}),
+    ...(optionalString(object.learnerAnswer)
+      ? { learnerAnswer: clip(object.learnerAnswer as string) }
+      : {}),
+    ...(optionalString(object.levelId) ? { levelId: clip(object.levelId as string, 64) } : {}),
+  };
+}
+
+/**
+ * Cap a field that ends up inside the prompt.
+ *
+ * A word is a word and a wrong answer is a wrong answer; neither is a
+ * paragraph. Without this, every one of these fields is a second place to put
+ * text, next to the question field that is actually checked.
+ */
+function clip(value: string, max = 120): string {
+  return value.slice(0, max);
 }

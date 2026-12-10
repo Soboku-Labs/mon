@@ -24,6 +24,7 @@ import { BigButton, Caption, Rise, Row, Screen, TextButton, Title, ToneText } fr
 import { useTheme } from '../theme';
 import { useCoarsePointer } from '../pointer';
 import { Handwriting } from '../components/Handwriting';
+import { AskTeacher } from '../components/AskTeacher';
 import { usesCharacterWriting } from '@language-srs/core';
 
 /**
@@ -524,6 +525,39 @@ export function Review() {
               </button>
             ))}
           </div>
+        ) : null}
+
+        {/*
+          The teacher, once the answer is on screen.
+
+          Not before: a question you could ask before answering is a hint, and
+          the whole loop depends on the attempt being honest. After the reveal
+          it is the opposite — the moment you have just been shown you were
+          wrong is exactly when "why?" is worth asking, and until now there was
+          nowhere to ask it.
+        */}
+        {revealed ? (
+          <AskTeacher
+            context={{
+              languageCode: current.card.languageCode,
+              word: {
+                target: current.entry.target,
+                reading: current.entry.reading,
+                meanings: current.entry.meanings,
+                ...(current.entry.partOfSpeech
+                  ? { partOfSpeech: current.entry.partOfSpeech }
+                  : {}),
+              },
+              cardKind: current.card.kind,
+              levelId: engine.getProfile(current.card.languageCode).targetLevelId,
+              // Only a typed answer, and only a wrong one. "Why is my answer
+              // wrong" needs an answer to be about; a tapped distractor is
+              // already named by the options still on screen.
+              ...(attempt?.text && attempt.check?.quality !== 'exact'
+                ? { learnerAnswer: attempt.text }
+                : {}),
+            }}
+          />
         ) : null}
 
         {/*

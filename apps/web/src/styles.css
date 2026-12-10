@@ -162,6 +162,99 @@ a { color: var(--accent); }
   color: var(--ink-muted);
 }
 
+/* ------------------------------------------------------- the teacher */
+
+/*
+ * Closed, this is one line of quiet text — the same weight as "Bury" and
+ * "Suspend" beside it. It is an offer, not a feature being advertised, and a
+ * study screen with a glowing assistant button on it is a different app.
+ */
+.ask__open {
+  align-self: flex-start;
+  padding: var(--space-sm) 0;
+  background: none;
+  border: 0;
+  color: var(--ink-muted);
+  font-size: var(--text-caption);
+  cursor: pointer;
+}
+.ask__open:hover { color: var(--accent); }
+
+.ask {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  padding: var(--space-lg);
+  border-radius: var(--radius-lg, 14px);
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.ask__head { display: flex; align-items: center; gap: var(--space-sm); }
+.ask__name { font-size: var(--text-caption); color: var(--ink-muted); }
+.ask__close {
+  margin-left: auto;
+  background: none;
+  border: 0;
+  color: var(--ink-faint);
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+/* The answer is the only thing here set in reading ink at reading size. */
+.ask__answer {
+  margin: 0;
+  font-size: var(--text-body);
+  line-height: 24px;
+  white-space: pre-wrap;
+}
+.ask__error { margin: 0; font-size: var(--text-caption); color: var(--critical); }
+
+/*
+ * "Thinking…" rather than a spinner.
+ *
+ * A spinner says the software is busy. This is a person being asked a
+ * question, and the wait is a couple of seconds — a word is kinder and does
+ * not need to move. Honoured by screen readers through aria-live.
+ */
+.ask__thinking {
+  margin: 0;
+  font-size: var(--text-caption);
+  color: var(--ink-muted);
+  animation: breathe 2.4s ease-in-out infinite;
+}
+@keyframes breathe {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ask__thinking { animation: none; opacity: 0.7; }
+}
+
+.ask__suggestions { display: flex; flex-wrap: wrap; gap: var(--space-sm); }
+.ask__suggestion {
+  padding: 6px 12px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-raised);
+  border: 1px solid transparent;
+  color: var(--ink);
+  font-size: var(--text-caption);
+  text-align: left;
+  cursor: pointer;
+}
+.ask__suggestion:hover { border-color: var(--accent); }
+
+.ask__form { display: flex; }
+.field--quiet {
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  padding-left: 0;
+  padding-right: 0;
+  font-size: var(--text-caption);
+}
+
 /* ----------------------------------------------------- the syllabus */
 
 .vocab__head { display: flex; flex-direction: column; gap: var(--space-sm); }

@@ -3,6 +3,7 @@ import { dirname, resolve } from 'node:path';
 import { createApp } from './app.ts';
 import { DEMO_EMAIL, DEMO_PASSWORD, demoLoginRefusal, demoLoginRequested, seedDemoAccount } from './services/demo.ts';
 import { VocabularyService } from './services/vocabulary.ts';
+import { TutorService } from './services/tutor.ts';
 import { JsonFileServerStore } from './store/json-file.ts';
 import { MemoryServerStore } from './store/memory.ts';
 import type { ServerStore } from './store/types.ts';
@@ -18,6 +19,10 @@ import type { ServerStore } from './store/types.ts';
  *   DATA_DIR          .data            — set to "memory" for a disposable server
  *   VOCAB_DIR         data/vocab       — the word lists this server hands out
  *   ALLOWED_ORIGINS   *                — comma-separated, e.g. https://example.com
+ *   ANTHROPIC_API_KEY unset            — the teacher's model. Without it the
+ *                                        /tutor routes report themselves
+ *                                        unavailable and the app hides them.
+ *   ANTHROPIC_MODEL   claude-sonnet-5-5
  *   DEMO_LOGIN        unset            — "1" seeds an admin/admin account for
  *                                        development. Refuses to start with
  *                                        NODE_ENV=production. See services/demo.ts.
@@ -88,12 +93,26 @@ if (demoLoginRequested()) {
   demoSeeded = await seedDemoAccount(store);
 }
 
-const app = createApp({ store, vocabulary, allowedOrigins });
+/*
+ * The teacher's model, if there is a key.
+ *
+ * Read here rather than inside the service so there is exactly one place that
+ * knows the variable's name, and so the line below can say plainly in the
+ * startup log whether the feature is on. A server without it is not broken: it
+ * is the same server it was last week, and the app asks before it offers.
+ */
+const tutor = new TutorService({
+  ...(process.env.ANTHROPIC_API_KEY ? { apiKey: process.env.ANTHROPIC_API_KEY } : {}),
+  ...(process.env.ANTHROPIC_MODEL ? { model: process.env.ANTHROPIC_MODEL } : {}),
+});
+
+const app = createApp({ store, vocabulary, allowedOrigins, tutor });
 
 app.listen(port, () => {
   console.log(`[api] listening on http://localhost:${port}`);
   console.log(`[api] accounts in ${dataDir === 'memory' ? 'memory (nothing is kept)' : dataDir}`);
   console.log(`[api] vocabulary from ${vocabDir}`);
+  console.log(`[api] teacher ${tutor.configured ? 'ready' : 'off (no ANTHROPIC_API_KEY)'}`);
 
   if (demoLoginRequested()) {
     // Loud on every boot, not just the one that created it, so an instance
