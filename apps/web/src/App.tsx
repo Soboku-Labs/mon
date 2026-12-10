@@ -12,6 +12,9 @@ import { Landing } from './screens/Landing';
 import { Review } from './screens/Review';
 import { Words } from './screens/Words';
 import { Vocabulary } from './screens/Vocabulary';
+import { Tones } from './screens/Tones';
+import { Exam } from './screens/Exam';
+import { Achievements } from './screens/Achievements';
 import { Word } from './screens/Word';
 import { Stats } from './screens/Stats';
 import { Settings } from './screens/Settings';
@@ -116,6 +119,21 @@ const TITLES: { pattern: string; title: string; description?: string }[] = [
   },
   { pattern: '/word/:id', title: 'Word', description: 'One word: its reading, its meanings and your own notes.' },
   { pattern: '/stats', title: 'Progress', description: 'Retention per skill, your streak and how ready you are for the paper.' },
+  {
+    pattern: '/tones',
+    title: 'Tones',
+    description: 'Words that differ only by tone, and what changes when syllables meet.',
+  },
+  {
+    pattern: '/exam',
+    title: 'Mock exam',
+    description: 'A timed paper in the exam\u2019s published shape, built from your own syllabus.',
+  },
+  {
+    pattern: '/achievements',
+    title: 'Achievements',
+    description: 'What you can recall, level by level — never what you turned up for.',
+  },
   { pattern: '/settings', title: 'Settings', description: 'Exam, level, daily amounts and how the app looks.' },
   {
     pattern: '/upcoming',
@@ -229,7 +247,7 @@ function Redirect({ to }: { to: string }) {
  * route, and because the bar above a screen has to be told separately — the
  * one place this could drift out of step with the screens themselves.
  */
-const WIDE = ['/words', '/vocabulary', '/learn', '/stats'];
+const WIDE = ['/words', '/vocabulary', '/learn', '/stats', '/tones', '/achievements'];
 
 const OPEN = new Set(['', '/', '/sign-in', '/upcoming']);
 
@@ -268,6 +286,9 @@ function Routes() {
   if (path === '/learn') return <Learn />;
   if (path === '/words') return <Words />;
   if (path === '/vocabulary') return <Vocabulary />;
+  if (path === '/tones') return <Tones />;
+  if (path === '/exam') return <Exam />;
+  if (path === '/achievements') return <Achievements />;
   if (path === '/stats') return <Stats />;
   if (path === '/settings') return <Settings />;
   if (path === '/upcoming') return <Roadmap />;

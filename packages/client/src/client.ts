@@ -244,6 +244,13 @@ export class ApiClient {
     return this.request('GET', `/grammar/${encodeURIComponent(levelId)}`, { timeoutMs: 120_000 });
   }
 
+  /** One more batch for a level that already has some. */
+  extendGrammar(levelId: string): Promise<{ levelId: string; points: GeneratedGrammarPoint[] }> {
+    return this.request('POST', `/grammar/${encodeURIComponent(levelId)}/extend`, {
+      timeoutMs: 120_000,
+    });
+  }
+
   // ------------------------------------------------------------------- origins
 
   /**

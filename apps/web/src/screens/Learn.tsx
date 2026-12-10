@@ -121,7 +121,7 @@ export function Learn() {
               place where a learner choosing to wait is reasonable: they came
               here to read grammar and there is none.
             */}
-            {generated.available && generated.pointsFor(group.levelId).length === 0 ? (
+            {generated.available && (!group.target || group.points.length < group.target) ? (
               generated.loading.has(group.levelId) ? (
                 <p className="ask__thinking" aria-live="polite">
                   Writing notes for {group.name}…
@@ -131,14 +131,27 @@ export function Learn() {
                   {generated.errors.get(group.levelId) ? (
                     <Caption>{generated.errors.get(group.levelId)}</Caption>
                   ) : null}
+                  {/*
+                    A batch at a time, and it keeps being offered until the
+                    level is as full as the published standard says.
+
+                    It used to disappear after the first press, so a level had
+                    six points and no way to get a seventh — a sample rather
+                    than a syllabus, with the screen saying "6 of about 48"
+                    underneath and no way to act on it.
+                  */}
                   <button
                     type="button"
                     className="offer offer--grammar"
-                    onClick={() => void generated.load(group.levelId)}
+                    onClick={() =>
+                      void (generated.pointsFor(group.levelId).length === 0
+                        ? generated.load(group.levelId)
+                        : generated.extend(group.levelId))
+                    }
                   >
                     {group.points.length === 0
                       ? `Write grammar notes for ${group.name}`
-                      : `Add more notes for ${group.name}`}
+                      : `Write more for ${group.name}`}
                   </button>
                 </>
               )

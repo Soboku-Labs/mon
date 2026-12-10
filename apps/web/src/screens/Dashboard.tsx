@@ -5,6 +5,10 @@ import {
   describePlace,
   findExamLevel,
   getLanguageProfile,
+  achievementsFor,
+  earnedCount,
+  findMinimalPairs,
+  getToneSystem,
   kindLabel,
   known,
   type CardKind,
@@ -76,6 +80,31 @@ export function Dashboard() {
     return { memorised: known(progress.counts), held: progress.held };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [engine, revision, profile.languageCode]);
+
+  /** Tone contrasts available in this deck, or nothing for a toneless language. */
+  const tones = useMemo(() => {
+    if (getToneSystem(profile.languageCode).length === 0) return undefined;
+    const pairs = findMinimalPairs(engine.getEntries(profile.languageCode), profile.languageCode);
+    return pairs.length > 0 ? `${pairs.length} sets to contrast` : 'hear the difference';
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [engine, revision, profile.languageCode]);
+
+  const earned = useMemo(() => {
+    const grammarIds = getGrammarPoints(profile.languageCode).map((point) => point.id);
+    return earnedCount(
+      achievementsFor({
+        languageCode: profile.languageCode,
+        targetLevelId: profile.targetLevelId,
+        vocabulary: engine.getVocabularyProgress(profile.languageCode),
+        grammarLearned: engine.countGrammarLearned(grammarIds),
+        charactersWritten: Object.keys(engine.getWritingProgress()).length,
+        tonesCorrect: engine
+          .getAllCards(profile.languageCode)
+          .filter((card) => card.kind === 'tone' && card.reps > card.lapses).length,
+      }),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [engine, revision, profile.languageCode, profile.targetLevelId]);
 
   const writing = useMemo(() => {
     const books = engine.getBooks(profile.languageCode);
@@ -253,10 +282,23 @@ export function Dashboard() {
           {writing ? (
             <ModeLink label="Writing" detail={writing} onClick={() => navigate('/write')} />
           ) : null}
+          {/* Only where the language has tones to drill — the tile would say
+              nothing at all for Japanese or Korean. */}
+          {tones ? <ModeLink label="Tones" detail={tones} onClick={() => navigate('/tones')} /> : null}
           <ModeLink
             label="Progress"
             detail={profile.examDate ? describeCountdown(readiness.daysToExam) : 'streak and retention'}
             onClick={() => navigate('/stats')}
+          />
+          <ModeLink
+            label="Mock exam"
+            detail="timed, in the paper's shape"
+            onClick={() => navigate('/exam')}
+          />
+          <ModeLink
+            label="Achievements"
+            detail={`${earned} earned`}
+            onClick={() => navigate('/achievements')}
           />
         </div>
       </Rise>

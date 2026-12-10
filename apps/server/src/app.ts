@@ -285,6 +285,19 @@ export function createApp(options: AppOptions): Server {
   // Public, like the word lists: the grammar of HSK 4 is the same for every
   // learner who reaches it, which is also why one copy is generated and kept.
 
+  router.post('/grammar/:levelId/extend', async (context) => {
+    if (!grammar) throw new ApiError(404, 'not_found', 'This server has no grammar notes.');
+    const levelId = context.params.levelId!;
+    if (!findExamLevel(levelId)) {
+      throw new ApiError(404, 'not_found', `No level called ${levelId}.`);
+    }
+
+    return {
+      status: 200,
+      body: { levelId, points: await grammar.extend(getLanguageForLevel(levelId), levelId) },
+    };
+  });
+
   router.get('/grammar/:levelId', async (context) => {
     if (!grammar) throw new ApiError(404, 'not_found', 'This server has no grammar notes.');
     const levelId = context.params.levelId!;

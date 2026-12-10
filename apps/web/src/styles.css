@@ -2567,3 +2567,128 @@ a { color: var(--accent); }
 
 /* The third offer, same quiet line as the other two. */
 .offer--grammar { align-self: flex-start; }
+
+/* ------------------------------------------------------------------ tones */
+
+.tonebar { display: flex; flex-wrap: wrap; gap: var(--space-lg); }
+.tonebar__tone {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 108px;
+  padding: var(--space-md) var(--space-lg);
+  border-radius: var(--radius-lg, 14px);
+  background: var(--surface);
+}
+.tonebar__mark { font-size: 30px; line-height: 1; font-weight: var(--weight-medium); }
+.tonebar__name { font-size: var(--text-caption); font-weight: var(--weight-medium); }
+.tonebar__contour { font-size: var(--text-micro); color: var(--ink-muted); }
+
+.pairs { display: flex; flex-direction: column; gap: var(--space-md); }
+
+/*
+ * The syllable to the left, its words in a row.
+ *
+ * Side by side rather than stacked: the contrast is the lesson, and two words
+ * a line apart are two words rather than a pair.
+ */
+.pair { display: flex; align-items: center; gap: var(--space-lg); flex-wrap: wrap; }
+.pair__syllable {
+  min-width: 72px;
+  font-size: var(--text-caption);
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+.pair__members { display: flex; flex-wrap: wrap; gap: var(--space-sm); flex: 1; }
+.pair__word {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--space-md);
+  border-radius: var(--radius-lg, 14px);
+  background: var(--surface);
+  border: 1px solid transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.pair__word:hover { border-color: var(--accent); }
+.pair__word--played { border-color: var(--accent); }
+.pair__reading { font-size: var(--text-caption); color: var(--ink-muted); }
+.pair__meaning { font-size: var(--text-micro); color: var(--ink-faint); }
+
+.sandhi { display: flex; align-items: center; gap: var(--space-lg); flex-wrap: wrap; }
+.sandhi__word { background: none; border: 0; padding: 0; cursor: pointer; color: inherit; }
+.sandhi__shift { display: flex; align-items: center; gap: var(--space-sm); font-size: var(--text-caption); }
+.sandhi__written { color: var(--ink-faint); text-decoration: line-through; }
+.sandhi__arrow { color: var(--ink-faint); }
+.sandhi__spoken { color: var(--ink); font-weight: var(--weight-medium); }
+.sandhi__rule { font-size: var(--text-micro); color: var(--ink-muted); flex: 1; min-width: 200px; }
+
+/* ----------------------------------------------------------- achievements */
+
+.awards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--space-lg); }
+.award {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding: var(--space-lg);
+  border-radius: var(--radius-lg, 14px);
+  background: var(--surface);
+  /* Unearned rows are present but quiet: what is next should be visible
+     without competing with what is done. */
+  opacity: 0.72;
+}
+.award--earned { opacity: 1; }
+.award__head { display: flex; align-items: baseline; gap: var(--space-sm); }
+.award__title { font-size: var(--text-body); font-weight: var(--weight-medium); }
+.award__progress {
+  margin-left: auto;
+  font-size: var(--text-caption);
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+.award--earned .award__progress { color: var(--positive); }
+.award__detail { font-size: var(--text-caption); color: var(--ink-muted); }
+
+/* -------------------------------------------------------------- mock exam */
+
+.exam__bar { display: flex; align-items: baseline; gap: var(--space-lg); }
+.exam__clock {
+  font-size: var(--text-title);
+  font-weight: var(--weight-strong);
+  font-variant-numeric: tabular-nums;
+}
+/* The last minute, said in colour rather than by moving: a flashing clock on
+   a timed paper is a distraction from the paper. */
+.exam__clock--low { color: var(--critical); }
+.exam__count { margin-left: auto; font-size: var(--text-caption); color: var(--ink-muted); }
+
+.exam__q { display: flex; flex-direction: column; gap: var(--space-sm); padding: var(--space-md) 0; }
+.exam__q + .exam__q { border-top: 1px solid var(--surface-raised); }
+.exam__prompt { display: flex; align-items: baseline; gap: var(--space-md); }
+.exam__text { font-size: 24px; font-weight: var(--weight-medium); }
+.exam__reading { font-size: var(--text-caption); color: var(--ink-muted); }
+.exam__play {
+  padding: 6px 14px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-raised);
+  border: 0;
+  color: var(--ink);
+  font-size: var(--text-caption);
+  cursor: pointer;
+}
+.exam__options { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: var(--space-sm); }
+.exam__option {
+  padding: var(--space-sm) var(--space-md);
+  border-radius: var(--radius-lg, 14px);
+  background: var(--surface);
+  border: 1px solid transparent;
+  color: inherit;
+  text-align: left;
+  font-size: var(--text-caption);
+  cursor: pointer;
+}
+.exam__option:hover { border-color: var(--line); }
+/* Chosen, not correct: nothing is marked until the paper is handed in. */
+.exam__option--chosen { border-color: var(--accent); background: var(--accent-soft); }

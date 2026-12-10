@@ -25,6 +25,8 @@ interface GrammarValue {
   find(id: string): GeneratedGrammarPoint | undefined;
   /** Fetch a level's notes, writing them if nobody has yet. */
   load(levelId: string): Promise<void>;
+  /** Write one more batch for a level that already has some. */
+  extend(levelId: string): Promise<void>;
   /** Levels being written right now. */
   loading: ReadonlySet<string>;
   /** The last failure per level, for the screen to show in place. */
@@ -45,8 +47,15 @@ export function GrammarProvider({ children }: { children: ReactNode }) {
     void aiAvailability().then(({ grammar }) => setAvailable(grammar));
   }, []);
 
-  const load = useCallback(
-    async (levelId: string) => {
+  /*
+   * The same bookkeeping either way.
+   *
+   * Loading a level and adding to it differ only in which call is made —
+   * both set the level's points, mark it busy and clear the error — so the
+   * state handling is written once and the call is the parameter.
+   */
+  const fetchWith = useCallback(
+    async (levelId: string, call: (id: string) => Promise<{ points: GeneratedGrammarPoint[] }>) => {
       setLoading((held) => new Set(held).add(levelId));
       setErrors((held) => {
         const next = new Map(held);
@@ -55,7 +64,7 @@ export function GrammarProvider({ children }: { children: ReactNode }) {
       });
 
       try {
-        const { points } = await api().getGrammar(levelId);
+        const { points } = await call(levelId);
         setByLevel((held) => new Map(held).set(levelId, points));
       } catch (cause) {
         setErrors((held) => new Map(held).set(levelId, (cause as Error).message));
@@ -80,12 +89,13 @@ export function GrammarProvider({ children }: { children: ReactNode }) {
         }
         return undefined;
       },
-      load,
+      load: (levelId) => fetchWith(levelId, (id) => api().getGrammar(id)),
+      extend: (levelId) => fetchWith(levelId, (id) => api().extendGrammar(id)),
       loading,
       errors,
       available,
     }),
-    [byLevel, load, loading, errors, available],
+    [byLevel, fetchWith, loading, errors, available],
   );
 
   return <GrammarContext.Provider value={value}>{children}</GrammarContext.Provider>;

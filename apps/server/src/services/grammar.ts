@@ -148,13 +148,59 @@ export class GrammarService {
     return work.then((level) => level.points);
   }
 
+  /**
+   * One more batch for a level that already has some.
+   *
+   * A level is not six points. HSK 1's published standard lists about 48, HSK
+   * 3 about 210, and a learner who presses once and gets six has a sample
+   * rather than a syllabus. So this adds to what is there, a batch at a time,
+   * with everything already covered — written and generated — going into the
+   * prompt so the model does not spend a batch re-explaining 是.
+   *
+   * A batch at a time rather than a loop to the target, deliberately. Each
+   * batch is a real request that takes real seconds, and a button somebody
+   * presses again is honest about that where a progress bar that runs for two
+   * minutes is not.
+   */
+  async extend(languageCode: LanguageCode, levelId: string): Promise<GeneratedGrammarPoint[]> {
+    await this.load();
+
+    if (!this.provider.configured) {
+      throw new ApiError(404, 'not_found', 'This server cannot write grammar notes yet.');
+    }
+
+    const key = `extend:${levelId}`;
+    const running = this.inFlight.get(key);
+    if (running) return running.then((level) => level.points);
+
+    if (this.inFlight.size >= this.maxInFlight) {
+      throw new ApiError(429, 'rate_limited', 'Busy writing other levels. Try again shortly.');
+    }
+
+    const work = this.generate(languageCode, levelId).finally(() => this.inFlight.delete(key));
+    this.inFlight.set(key, work);
+    return work.then((level) => level.points);
+  }
+
   private async generate(languageCode: LanguageCode, levelId: string): Promise<CachedLevel> {
+    /*
+     * Everything already covered, from both sources.
+     *
+     * Hand-written points and every batch generated so far. Without the
+     * second half, batch two is largely batch one again — the model has no
+     * memory of what it wrote and 是 is the obvious first point every time.
+     */
+    const existing = this.cache.get(levelId)?.points ?? [];
+    const covered = [
+      ...getGrammarPointsForLevel(levelId).map((point) => point.form),
+      ...existing.map((point) => point.form),
+    ];
+
     const { system, user } = buildGrammarRequest({
       languageCode,
       levelId,
       vocabulary: this.wordsFor(languageCode, levelId),
-      // Never re-explain what somebody already wrote by hand for this level.
-      covered: getGrammarPointsForLevel(levelId).map((point) => point.form),
+      covered,
       count: this.countPerLevel,
     });
 
@@ -177,11 +223,22 @@ export class GrammarService {
         throw new ApiError(502, 'server_error', 'Could not write those notes just now.');
       }
 
-      const points = parseGrammarPoints(result.text, {
+      const fresh = parseGrammarPoints(result.text, {
         languageCode,
         levelId,
         model: this.provider.describe,
       });
+
+      /*
+       * Dropped here as well as in the prompt.
+       *
+       * Asking for "not these forms" is a request, not a guarantee, and a
+       * repeated point would appear twice in the list under the same id —
+       * which React keys on. Checked against both sources for the same reason
+       * the prompt mentions both.
+       */
+      const seen = new Set(covered);
+      const points = [...existing, ...fresh.filter((point) => !seen.has(point.form))];
 
       /*
        * Nothing usable is not cached.
@@ -189,8 +246,8 @@ export class GrammarService {
        * Otherwise an empty answer becomes the permanent answer for that
        * level, with nothing in the app able to ask again.
        */
-      if (points.length === 0) {
-        throw new ApiError(502, 'server_error', 'Nothing usable came back for that level.');
+      if (points.length === existing.length) {
+        throw new ApiError(502, 'server_error', 'Nothing new came back for that level.');
       }
 
       const level: CachedLevel = {

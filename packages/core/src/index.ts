@@ -179,6 +179,18 @@ export {
 } from './tutor';
 export type { TutorAnswer, TutorContext, TutorRequest } from './tutor';
 
+/** A mock paper in the exam's published shape — never a reproduction of a real one. */
+export { buildMockExam, canSitExam, markExam } from './exam';
+export type { ExamQuestion, ExamQuestionKind, ExamResult, MockExam } from './exam';
+
+/** Tones, taught: minimal pairs from the deck and what a word is actually said as. */
+export { applySandhi, findMinimalPairs, findSandhiWords, hasSandhi, toneless } from './tones';
+export type { MinimalPairGroup, SandhiChange, SandhiResult } from './tones';
+
+/** What you have actually done — derived from the deck, never stored. */
+export { achievementsFor, earnedCount, levelsInScope, nextAchievement } from './achievements';
+export type { Achievement, AchievementInput, AchievementKind } from './achievements';
+
 /** The syllabus, word by word, judged on vocabulary alone. */
 export { VOCABULARY_KIND, filterWords, known, syllabusWord, vocabularyProgress } from './vocabulary';
 export type {

@@ -37,7 +37,8 @@
     "e2e:syllabus": "node e2e/syllabus.mjs",
     "e2e:vocabulary": "node e2e/vocabulary.mjs",
     "e2e:tutor": "node e2e/tutor.mjs",
-    "e2e:grammar": "node e2e/grammar.mjs"
+    "e2e:grammar": "node e2e/grammar.mjs",
+    "e2e:drills": "node e2e/drills.mjs"
   },
   "devDependencies": {
     "playwright": "1.56.1",
