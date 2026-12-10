@@ -3,6 +3,8 @@ import { dirname, resolve } from 'node:path';
 import { createApp } from './app.ts';
 import { DEMO_EMAIL, DEMO_PASSWORD, demoLoginRefusal, demoLoginRequested, seedDemoAccount } from './services/demo.ts';
 import { VocabularyService } from './services/vocabulary.ts';
+import { providerFromEnv } from './services/model.ts';
+import { OriginsService } from './services/origins.ts';
 import { TutorService } from './services/tutor.ts';
 import { JsonFileServerStore } from './store/json-file.ts';
 import { MemoryServerStore } from './store/memory.ts';
@@ -19,10 +21,24 @@ import type { ServerStore } from './store/types.ts';
  *   DATA_DIR          .data            — set to "memory" for a disposable server
  *   VOCAB_DIR         data/vocab       — the word lists this server hands out
  *   ALLOWED_ORIGINS   *                — comma-separated, e.g. https://example.com
- *   ANTHROPIC_API_KEY unset            — the teacher's model. Without it the
- *                                        /tutor routes report themselves
- *                                        unavailable and the app hides them.
- *   ANTHROPIC_MODEL   claude-sonnet-5-5
+ *
+ * The teacher's model. With none of these set the /tutor routes report
+ * themselves unavailable and the app hides the feature, which is a supported
+ * state rather than a broken one.
+ *
+ *   AI_API_KEY        unset            — a key for an OpenAI-compatible API.
+ *                                        Alone, it means the hosted free tier
+ *                                        at openrouter.ai.
+ *   AI_BASE_URL       openrouter.ai    — any /chat/completions endpoint:
+ *                                        OpenRouter, Groq, Together, DeepSeek,
+ *                                        vLLM, LM Studio, or Ollama at
+ *                                        http://localhost:11434/v1, which
+ *                                        needs no key at all.
+ *   AI_MODEL          unset            — required. No default, because which
+ *                                        models a free tier offers changes,
+ *                                        and a name that quietly stopped
+ *                                        existing would fail every question.
+ *   ANTHROPIC_API_KEY unset            — sends to api.anthropic.com instead.
  *   DEMO_LOGIN        unset            — "1" seeds an admin/admin account for
  *                                        development. Refuses to start with
  *                                        NODE_ENV=production. See services/demo.ts.
@@ -94,25 +110,38 @@ if (demoLoginRequested()) {
 }
 
 /*
- * The teacher's model, if there is a key.
+ * Whoever is behind the teacher, chosen by the environment.
  *
- * Read here rather than inside the service so there is exactly one place that
- * knows the variable's name, and so the line below can say plainly in the
- * startup log whether the feature is on. A server without it is not broken: it
- * is the same server it was last week, and the app asks before it offers.
+ * The table is in services/model.ts so that exactly one place knows the
+ * variable names, and so the line below can state the result rather than
+ * leaving an operator to infer it from what they think they set. A server
+ * with nothing configured is not broken: it is the server this app was built
+ * against for its whole life, and the app asks before it offers.
  */
-const tutor = new TutorService({
-  ...(process.env.ANTHROPIC_API_KEY ? { apiKey: process.env.ANTHROPIC_API_KEY } : {}),
-  ...(process.env.ANTHROPIC_MODEL ? { model: process.env.ANTHROPIC_MODEL } : {}),
-});
+const provider = providerFromEnv(process.env);
+const tutor = new TutorService({ provider });
 
-const app = createApp({ store, vocabulary, allowedOrigins, tutor });
+/*
+ * Where words come from, cached across everybody.
+ *
+ * Kept beside the accounts so a restart does not throw away work that cost
+ * real requests to produce — and on a free tier, regenerating thousands of
+ * explanations is not slow, it simply does not finish.
+ */
+const origins = new OriginsService({
+  provider,
+  ...(dataDir === 'memory' ? {} : { path: OriginsService.pathFor(dataDir) }),
+});
+await origins.load();
+
+const app = createApp({ store, vocabulary, allowedOrigins, tutor, origins });
 
 app.listen(port, () => {
   console.log(`[api] listening on http://localhost:${port}`);
   console.log(`[api] accounts in ${dataDir === 'memory' ? 'memory (nothing is kept)' : dataDir}`);
   console.log(`[api] vocabulary from ${vocabDir}`);
-  console.log(`[api] teacher ${tutor.configured ? 'ready' : 'off (no ANTHROPIC_API_KEY)'}`);
+  console.log(`[api] teacher ${tutor.describe}`);
+  console.log(`[api] word origins ${origins.size} cached`);
 
   if (demoLoginRequested()) {
     // Loud on every boot, not just the one that created it, so an instance

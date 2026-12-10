@@ -5,8 +5,10 @@ import type {
   AuthResult,
   AuthSessionInfo,
   LanguageSettings,
+  LexicalEntry,
   TutorAnswer,
   TutorContext,
+  WordOrigin,
   LanguageSettingsPatch,
   PublicUser,
   StudySessionRecord,
@@ -67,6 +69,13 @@ export interface StateConflictResult {
   conflict: true;
   current: AccountState;
 }
+
+/** The fields the origins endpoint reads off an entry. */
+export type OriginEntry = Pick<
+  LexicalEntry,
+  'id' | 'languageCode' | 'target' | 'reading' | 'meanings' | 'levelIds'
+> &
+  Partial<Pick<LexicalEntry, 'partOfSpeech' | 'components'>>;
 
 export class ApiClient {
   private readonly baseUrl: string;
@@ -221,18 +230,33 @@ export class ApiClient {
     return this.request('GET', `/vocabulary-levels?ids=${ids}`, { timeoutMs: 60_000 });
   }
 
+  // ------------------------------------------------------------------- origins
+
+  /**
+   * Where a word comes from.
+   *
+   * Unauthenticated, because it is published content rather than anybody's
+   * account data — the structure of 医院 is the same for every learner, which
+   * is also why the server caches one copy for all of them. The entry is sent
+   * rather than named so that a learner's own imported words work too.
+   */
+  getOrigin(entry: OriginEntry): Promise<WordOrigin> {
+    // Generous: a cache miss means a model is writing a paragraph.
+    return this.request('POST', '/origins', { body: { entry }, timeoutMs: 45_000 });
+  }
+
   // --------------------------------------------------------------------- tutor
 
   /**
-   * Whether this server has a teacher behind it.
+   * What this server can actually do.
    *
-   * Asked before the feature is offered anywhere. A server with no key is not
-   * broken — it is the server this app was built against for its whole life —
-   * so the screens simply do not show a way to ask a question that cannot be
-   * answered.
+   * Asked before either feature is offered anywhere. A server with no model is
+   * not broken — it is the server this app was built against for its whole
+   * life — so the screens simply do not show a way to ask for something that
+   * cannot be delivered.
    */
-  getTutorAvailability(): Promise<{ available: boolean }> {
-    return this.request('GET', '/tutor');
+  getAiAvailability(): Promise<{ teacher: boolean; origins: boolean }> {
+    return this.request('GET', '/ai');
   }
 
   askTutor(token: string, context: TutorContext, question: string): Promise<TutorAnswer> {

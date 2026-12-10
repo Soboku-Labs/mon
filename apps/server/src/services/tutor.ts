@@ -7,6 +7,7 @@ import {
   type TutorContext,
 } from '@language-srs/core';
 import { ApiError } from '../http/errors.ts';
+import { NO_PROVIDER, type ModelProvider } from './model.ts';
 
 /**
  * The teacher, with a model behind them.
@@ -27,42 +28,21 @@ import { ApiError } from '../http/errors.ts';
  * offer it and then fail.
  */
 
-/** What a Claude API call looks like, narrowed to what this uses. */
-export interface TutorTransport {
-  (request: {
-    url: string;
-    headers: Record<string, string>;
-    body: string;
-    signal: AbortSignal;
-  }): Promise<{ status: number; json(): Promise<unknown> }>;
-}
-
 export interface TutorServiceOptions {
-  apiKey?: string;
-  /**
-   * The model.
-   *
-   * Sonnet rather than the smallest thing that answers: the job is explaining
-   * why a learner's Mandarin was not quite right, which is exactly the kind of
-   * question where a cheap confident wrong answer costs more than it saves.
-   */
-  model?: string;
-  transport?: TutorTransport;
+  /** Whoever answers. Defaults to nobody, which is a supported state. */
+  provider?: ModelProvider;
   now?: () => number;
   /** Questions one account may ask per hour. */
   limitPerHour?: number;
   timeoutMs?: number;
 }
 
-const DEFAULT_MODEL = 'claude-sonnet-5-5';
 const DEFAULT_LIMIT_PER_HOUR = 60;
 const DEFAULT_TIMEOUT_MS = 30_000;
 const MAX_TOKENS = 400;
 
 export class TutorService {
-  private readonly apiKey?: string;
-  private readonly model: string;
-  private readonly transport: TutorTransport;
+  private readonly provider: ModelProvider;
   private readonly now: () => number;
   private readonly limitPerHour: number;
   private readonly timeoutMs: number;
@@ -71,21 +51,24 @@ export class TutorService {
   private readonly asked = new Map<string, number[]>();
 
   constructor(options: TutorServiceOptions = {}) {
-    this.apiKey = options.apiKey?.trim() || undefined;
-    this.model = options.model ?? DEFAULT_MODEL;
-    this.transport = options.transport ?? defaultTransport;
+    this.provider = options.provider ?? NO_PROVIDER;
     this.now = options.now ?? Date.now;
     this.limitPerHour = options.limitPerHour ?? DEFAULT_LIMIT_PER_HOUR;
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   }
 
-  /** Whether there is a key. The app asks before it offers the feature. */
+  /** Whether anybody is behind this. The app asks before it offers the feature. */
   get configured(): boolean {
-    return this.apiKey !== undefined;
+    return this.provider.configured;
+  }
+
+  /** What is answering, for the startup log. */
+  get describe(): string {
+    return this.provider.describe;
   }
 
   async ask(userId: string, context: TutorContext, question: string): Promise<TutorAnswer> {
-    if (!this.apiKey) {
+    if (!this.provider.configured) {
       throw new ApiError(
         404,
         'not_found',
@@ -138,40 +121,27 @@ export class TutorService {
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
 
     try {
-      const response = await this.transport({
-        url: 'https://api.anthropic.com/v1/messages',
-        headers: {
-          'content-type': 'application/json',
-          'x-api-key': this.apiKey!,
-          'anthropic-version': '2023-06-01',
-        },
-        body: JSON.stringify({
-          model: this.model,
-          max_tokens: MAX_TOKENS,
-          system,
-          messages: [{ role: 'user', content: question }],
-        }),
+      const result = await this.provider.complete({
+        system,
+        user: question,
+        maxTokens: MAX_TOKENS,
         signal: controller.signal,
       });
 
-      if (response.status === 429) {
+      if (result.ok) return result.text;
+
+      if (result.kind === 'rate_limited') {
         throw new ApiError(429, 'rate_limited', 'The teacher is busy. Try again in a moment.');
       }
-      if (response.status !== 200) {
-        /*
-         * Deliberately not forwarded.
-         *
-         * Whatever the upstream said is for the log: it can carry account
-         * details, quota figures and request ids, none of which belong in
-         * front of a learner, and all of which would be a strange thing to
-         * read in the middle of studying Mandarin.
-         */
-        throw new ApiError(502, 'server_error', 'The teacher could not answer just now.');
-      }
-
-      const text = textFrom(await response.json());
-      if (!text) throw new ApiError(502, 'server_error', 'The teacher could not answer just now.');
-      return text;
+      /*
+       * `result.detail` is for the log, never for the learner.
+       *
+       * Whatever the upstream said can carry quota figures, account details
+       * and request ids — none of which belong in front of somebody studying
+       * Mandarin, and some of which do not belong in front of them at all.
+       */
+      console.warn(`[api] tutor unavailable: ${result.detail}`);
+      throw new ApiError(502, 'server_error', 'The teacher could not answer just now.');
     } catch (cause) {
       if (cause instanceof ApiError) throw cause;
       if ((cause as Error).name === 'AbortError') {
@@ -183,29 +153,3 @@ export class TutorService {
     }
   }
 }
-
-/** Pull the text out of a messages response, tolerating blocks we do not use. */
-function textFrom(body: unknown): string | undefined {
-  if (typeof body !== 'object' || body === null) return undefined;
-  const content = (body as { content?: unknown }).content;
-  if (!Array.isArray(content)) return undefined;
-
-  const text = content
-    .filter(
-      (block): block is { type: string; text: string } =>
-        typeof block === 'object' &&
-        block !== null &&
-        (block as { type?: unknown }).type === 'text' &&
-        typeof (block as { text?: unknown }).text === 'string',
-    )
-    .map((block) => block.text)
-    .join('\n')
-    .trim();
-
-  return text.length > 0 ? text : undefined;
-}
-
-const defaultTransport: TutorTransport = async ({ url, headers, body, signal }) => {
-  const response = await fetch(url, { method: 'POST', headers, body, signal });
-  return { status: response.status, json: () => response.json() as Promise<unknown> };
-};

@@ -165,11 +165,16 @@ a { color: var(--accent); }
 /* ------------------------------------------------------- the teacher */
 
 /*
- * Closed, this is one line of quiet text — the same weight as "Bury" and
- * "Suspend" beside it. It is an offer, not a feature being advertised, and a
- * study screen with a glowing assistant button on it is a different app.
+ * Closed, both offers are one line of quiet text — the same weight as "Bury"
+ * and "Suspend" beside them. They are offers, not features being advertised,
+ * and a study screen with a glowing assistant button on it is a different app.
+ *
+ * One rule, two modifiers. They look the same on purpose — they are the two
+ * things you might want beyond the definition — but they are different things
+ * and so can be named apart, by a test or by a later design that separates
+ * them.
  */
-.ask__open {
+.offer {
   align-self: flex-start;
   padding: var(--space-sm) 0;
   background: none;
@@ -178,7 +183,7 @@ a { color: var(--accent); }
   font-size: var(--text-caption);
   cursor: pointer;
 }
-.ask__open:hover { color: var(--accent); }
+.offer:hover { color: var(--accent); }
 
 .ask {
   display: flex;
@@ -2481,3 +2486,16 @@ a { color: var(--accent); }
   color: var(--brand);
 }
 .testcreds__note { font-size: var(--text-micro); color: var(--ink-muted); }
+
+/* --------------------------------------------------- where words come from */
+
+.origin { display: flex; flex-direction: column; gap: var(--space-lg); }
+.origin__part { display: flex; flex-direction: column; gap: 2px; }
+.origin__label {
+  font-size: var(--text-micro);
+  font-weight: var(--weight-strong);
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+}
+.origin__body { margin: 0; font-size: var(--text-body); line-height: 24px; }

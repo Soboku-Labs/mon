@@ -6,7 +6,8 @@ import {
   suggestedQuestions,
   type TutorContext,
 } from '@language-srs/core';
-import { api, hasBackend } from '../api';
+import { api } from '../api';
+import { aiAvailability } from '../ai';
 import { useAuth } from '../providers';
 import { useRouter } from '../router';
 import { TeacherAvatar } from './Teacher';
@@ -44,18 +45,6 @@ import { TeacherAvatar } from './Teacher';
  * offer to answer and then fail.
  */
 
-/** Asked once per load: whether this server has a teacher behind it. */
-let availability: Promise<boolean> | undefined;
-
-function tutorAvailable(): Promise<boolean> {
-  if (!hasBackend) return Promise.resolve(false);
-  availability ??= api()
-    .getTutorAvailability()
-    .then((result) => result.available)
-    .catch(() => false);
-  return availability;
-}
-
 export function AskTeacher({ context }: { context: TutorContext }) {
   const { token } = useAuth();
   const { navigate } = useRouter();
@@ -70,8 +59,8 @@ export function AskTeacher({ context }: { context: TutorContext }) {
 
   useEffect(() => {
     let cancelled = false;
-    void tutorAvailable().then((yes) => {
-      if (!cancelled) setOffered(yes);
+    void aiAvailability().then(({ teacher }) => {
+      if (!cancelled) setOffered(teacher);
     });
     return () => {
       cancelled = true;
@@ -137,7 +126,7 @@ export function AskTeacher({ context }: { context: TutorContext }) {
         </button>
       </section>
     ) : (
-      <button type="button" className="ask__open" onClick={() => setOpen(true)}>
+      <button type="button" className="offer offer--teacher" onClick={() => setOpen(true)}>
         Ask {teacher.address}
       </button>
     );
@@ -167,7 +156,7 @@ export function AskTeacher({ context }: { context: TutorContext }) {
 
   if (!open) {
     return (
-      <button type="button" className="ask__open" onClick={() => setOpen(true)}>
+      <button type="button" className="offer offer--teacher" onClick={() => setOpen(true)}>
         Ask {teacher.address}
       </button>
     );

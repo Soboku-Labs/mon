@@ -1,11 +1,18 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { CARD_KINDS, LANGUAGE_CODES, type StudySessionRecord, type TutorContext } from '@language-srs/core';
+import {
+  CARD_KINDS,
+  LANGUAGE_CODES,
+  type LexicalEntry,
+  type StudySessionRecord,
+  type TutorContext,
+} from '@language-srs/core';
 import { bearerFrom } from './crypto/tokens.ts';
 import { ApiError } from './http/errors.ts';
 import { Router, readJsonBody, type RouteContext, type RouteResult } from './http/router.ts';
 import { AuthService, toPublicUser } from './services/auth.ts';
 import { SettingsService } from './services/settings.ts';
 import { StateConflictError, StateService } from './services/state.ts';
+import type { OriginsService } from './services/origins.ts';
 import { TutorService } from './services/tutor.ts';
 import type { VocabularyService } from './services/vocabulary.ts';
 import type { ServerStore, SessionRecord, UserRecord } from './store/types.ts';
@@ -41,6 +48,8 @@ export interface AppOptions {
    * accounts and decks, and the app asks before it offers the feature.
    */
   tutor?: TutorService;
+  /** Where words come from. Optional in the same way the teacher is. */
+  origins?: OriginsService;
 }
 
 interface Authenticated {
@@ -62,6 +71,7 @@ export function createApp(options: AppOptions): Server {
   const state = new StateService(options.store);
   const settings = new SettingsService(options.store);
   const tutor = options.tutor ?? new TutorService();
+  const origins = options.origins;
   const limits = options.maxBodyBytes ?? { default: 256 * 1024, state: 16 * 1024 * 1024 };
   const allowedOrigins = options.allowedOrigins ?? ['*'];
 
@@ -219,16 +229,17 @@ export function createApp(options: AppOptions): Server {
   // has to be attributable to somebody.
 
   /*
-   * Asked before the feature is offered.
+   * Asked before either feature is offered.
    *
-   * The app has always had to work with no server; a server with no key is the
-   * same shape of problem one level in. Screens that cannot deliver an answer
-   * do not show a way to ask for one — what they must never do is offer it and
-   * then fail.
+   * One endpoint for both, because they fail independently: a server can have
+   * a model configured and no cache directory, and the shapes of absence are
+   * the whole safety of this. Screens that cannot deliver do not show a way to
+   * ask — what they must never do is offer it and then fail, which is exactly
+   * what the word page did when it checked only whether a server existed.
    */
-  router.get('/tutor', async () => ({
+  router.get('/ai', async () => ({
     status: 200,
-    body: { available: tutor.configured },
+    body: { teacher: tutor.configured, origins: Boolean(origins?.configured) },
     cache: 'short' as const,
   }));
 
@@ -240,6 +251,23 @@ export function createApp(options: AppOptions): Server {
     const tutorContext = asTutorContext(input.context);
 
     return { status: 200, body: await tutor.ask(user.id, tutorContext, question) };
+  });
+
+  // ---------------------------------------------------------------- origins
+  //
+  // Unauthenticated, like the word lists and for the same reason: where 医院
+  // comes from is the same paragraph for everybody, so it is published
+  // content rather than somebody's account data. It is also why it is cached
+  // and shared rather than generated per learner.
+
+  router.post('/origins', async (context) => {
+    if (!origins) throw new ApiError(404, 'not_found', 'This server cannot explain words yet.');
+    const entry = asOriginEntry(asObject(context.body).entry);
+
+    const origin = await origins.get(entry);
+    if (!origin) throw new ApiError(404, 'not_found', 'Nothing useful came back for that word.');
+
+    return { status: 200, body: origin, cache: 'short' as const };
   });
 
   // ------------------------------------------------------------- vocabulary
@@ -530,4 +558,42 @@ function asTutorContext(value: unknown): TutorContext {
  */
 function clip(value: string, max = 120): string {
   return value.slice(0, max);
+}
+
+/**
+ * The word to explain, as the app sends it.
+ *
+ * Sent by the client rather than looked up here, because a learner's own
+ * imported vocabulary exists only on their device and there is no reason this
+ * should work for the syllabus and not for words somebody added themselves.
+ * Every field is checked and clipped: all of it ends up inside a prompt.
+ */
+function asOriginEntry(value: unknown): LexicalEntry {
+  const object = asObject(value);
+
+  const languageCode = LANGUAGE_CODES.find((code) => code === object.languageCode);
+  if (!languageCode) throw new ApiError(400, 'bad_request', 'Missing or unknown "languageCode".');
+
+  const strings = (input: unknown, max: number): string[] =>
+    (Array.isArray(input) ? input : [])
+      .filter((item): item is string => typeof item === 'string')
+      .slice(0, max)
+      .map((item) => clip(item));
+
+  return {
+    id: clip(asString(object.id, 'entry.id'), 200),
+    languageCode,
+    target: clip(asString(object.target, 'entry.target')),
+    reading: clip(typeof object.reading === 'string' ? object.reading : ''),
+    meanings: strings(object.meanings, 5),
+    levelIds: strings(object.levelIds, 4),
+    examples: [],
+    tags: [],
+    ...(optionalString(object.partOfSpeech)
+      ? { partOfSpeech: clip(object.partOfSpeech as string) }
+      : {}),
+    ...(Array.isArray(object.components)
+      ? { components: strings(object.components, 12) }
+      : {}),
+  };
 }

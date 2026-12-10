@@ -49,12 +49,28 @@ async function device(label, { tutor } = {}) {
     // Only the model's side of the boundary is stubbed. Everything the browser
     // does — the availability check, the request body, rendering the answer —
     // is the real code path.
-    await page.route(`${API}/tutor`, (route) =>
+    await page.route(`${API}/ai`, (route) =>
       route.fulfill({
         status: 200,
         contentType: 'application/json',
         headers: { 'access-control-allow-origin': '*' },
-        body: JSON.stringify({ available: true }),
+        body: JSON.stringify({ teacher: true, origins: true }),
+      }),
+    );
+    await page.route(`${API}/origins`, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        headers: { 'access-control-allow-origin': '*' },
+        body: JSON.stringify({
+          entryId: 'x',
+          languageCode: 'zh',
+          structure: '医 (yī) "to heal" plus 院 (yuàn) "institution".',
+          why: 'An institution for healing.',
+          history: 'A 19th-century coinage.',
+          generatedAt: '2026-01-01T00:00:00.000Z',
+          model: 'a stub',
+        }),
       }),
     );
     await page.route(`${API}/tutor/ask`, async (route) => {
@@ -109,17 +125,21 @@ console.log('no key: nothing offers to answer');
 const plain = await device('plain');
 await useDemo(plain);
 
-check('the server says so', (await (await fetch(`${API}/tutor`)).json()).available, false);
+const ai = await (await fetch(`${API}/ai`)).json();
+check('the server says it has no teacher', ai.teacher, false);
+check('and cannot explain words', ai.origins, false);
 
 for (const path of ['/words', '/review']) {
   await plain.goto(`${BASE}${path}`, { waitUntil: 'networkidle' });
   await plain.waitForTimeout(1500);
-  check(`nothing to ask on ${path}`, await plain.locator('.ask__open, .ask').count(), 0);
+  check(`nothing offered on ${path}`, await plain.locator('.offer, .ask, .origin').count(), 0);
 }
 
 // The word page is the other place it lives.
 await openAWord(plain);
-check('nothing to ask on a word page', await plain.locator('.ask__open, .ask').count(), 0);
+// Both live here, and both must be absent. The word page offered "Where does
+// 你好 come from?" against a server with no model, and pressing it 404'd.
+check('nothing offered on a word page', await plain.locator('.offer, .ask, .origin').count(), 0);
 
 // ------------------------------------------------------- with one behind it
 
@@ -130,12 +150,12 @@ const taught = await device('taught', { tutor });
 await register(taught);
 await openAWord(taught);
 
-check('the offer is there', await taught.locator('.ask__open').count(), 1);
-const offer = await taught.locator('.ask__open').innerText();
+check('the offer is there', await taught.locator('.offer--teacher').count(), 1);
+const offer = await taught.locator('.offer--teacher').innerText();
 console.log(`  offer reads: ${offer}`);
 check('and it names the teacher', /lǎoshī|선생님|sensei|thầy|cô/i.test(offer), true);
 
-await taught.locator('.ask__open').click();
+await taught.locator('.offer--teacher').click();
 await taught.waitForTimeout(500);
 const suggestions = await taught.locator('.ask__suggestion').allInnerTexts();
 console.log(`  suggestions: ${JSON.stringify(suggestions)}`);
@@ -177,14 +197,30 @@ const looking = await device('looking', { tutor });
 await useDemo(looking);
 await openAWord(looking);
 
-check('the offer is still visible', await looking.locator('.ask__open').count(), 1);
-await looking.locator('.ask__open').click();
+check('the offer is still visible', await looking.locator('.offer--teacher').count(), 1);
+await looking.locator('.offer--teacher').click();
 await looking.waitForTimeout(500);
 check('no question is offered', await looking.locator('.ask__suggestion').count(), 1);
 const explanation = await looking.locator('.ask__answer').innerText();
 console.log(`  it says: ${explanation.slice(0, 90)}…`);
 check('it explains and offers the fix', /free account/i.test(explanation), true);
 check('and asked the model nothing', tutor.sent.length - askedBefore, 0);
+
+// -------------------------------------------------- where the word came from
+
+console.log('\nwhere a word comes from');
+await openAWord(taught);
+await taught.getByRole('button', { name: /Where does/ }).click();
+await taught.waitForTimeout(1500);
+
+const labels = await taught.locator('.origin__label').allInnerTexts();
+console.log(`  sections: ${JSON.stringify(labels)}`);
+check('it is broken into structure, why and history', labels.length, 3);
+check(
+  'and says who wrote it',
+  (await taught.locator('.origin').innerText()).includes('language model'),
+  true,
+);
 
 await browser.close();
 

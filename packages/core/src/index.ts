@@ -162,6 +162,10 @@ export type {
 export { countByStatus, filterDeck, sortDeck, summariseDeck } from './deck';
 export type { DeckEntry, DeckFilter, DeckSort, DeckStatus, SummariseDeckOptions } from './deck';
 
+/** Where a word comes from: structure, why, history. Generated once, shared by all. */
+export { buildOriginRequest, hasOrigin, parseOrigin } from './origins';
+export type { WordOrigin } from './origins';
+
 /** The teacher, answerable: the prompt contract, built and tested without a socket. */
 export {
   TUTOR_QUESTION_MAX,

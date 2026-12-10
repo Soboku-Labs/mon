@@ -8,6 +8,7 @@ import {
   type Card,
 } from '@language-srs/core';
 import { AskTeacher } from '../components/AskTeacher';
+import { Origin } from '../components/Origin';
 import { useEngine } from '../providers';
 import { useRouter } from '../router';
 import { BigButton, Caption, Rise, Row, Screen, Section, TextButton, Title, ToneText } from '../ui';
@@ -96,6 +97,15 @@ export function Word({ id }: { id: string }) {
         bottom, is the claim that the second question is the more interesting
         one once you have looked a word up at all.
       */}
+      {/*
+        The two things worth wanting beyond the definition, side by side and
+        looking the same: where the word came from, and somebody to ask. Both
+        are one quiet line until pressed.
+      */}
+      <Rise index={2}>
+        <Origin entry={entry} />
+      </Rise>
+
       <Rise index={2}>
         <AskTeacher
           context={{
