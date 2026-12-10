@@ -1,4 +1,5 @@
 import { findGrammarPoint, getGrammarPoints, getExamLevel } from '@language-srs/core';
+import { useGeneratedGrammar } from '../grammar';
 import { useEngine } from '../providers';
 import { useRouter } from '../router';
 import { BigButton, Caption, Rise, Row, Screen, TextButton, Title } from '../ui';
@@ -20,7 +21,16 @@ export function GrammarPoint({ id }: { id: string }) {
   const { navigate } = useRouter();
   void revision;
 
-  const point = findGrammarPoint(id);
+  /*
+   * Written points first, then generated ones.
+   *
+   * `findGrammarPoint` only knows the repository, so a generated point opened
+   * from the syllabus screen was simply "not found" — the list offered
+   * something it could not then show. Both sources are looked up here, in the
+   * order that prefers what somebody wrote by hand.
+   */
+  const generated = useGeneratedGrammar();
+  const point = findGrammarPoint(id) ?? generated.find(id);
 
   if (!point) {
     return (
@@ -79,6 +89,23 @@ export function GrammarPoint({ id }: { id: string }) {
             <span className="pitfall__label">Watch out</span>
             <span className="pitfall__body">{point.pitfall}</span>
           </div>
+        </Rise>
+      ) : null}
+
+      {/*
+        Said, and said here rather than in the list.
+        
+        A wrong etymology is a bad story; a wrong grammar point is sentences
+        the learner will produce for years, having drilled them. So the
+        provenance sits on the page somebody actually reads before practising,
+        not as a badge in a list they scan past.
+      */}
+      {'generated' in point ? (
+        <Rise index={4}>
+          <Caption>
+            Written by a language model against this level's own vocabulary, kept and shown to
+            everyone studying it. Worth checking against your course book before you rely on it.
+          </Caption>
         </Rise>
       ) : null}
 

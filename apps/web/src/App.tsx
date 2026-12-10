@@ -3,6 +3,7 @@ import { useEngine, useAuth, AuthProvider, EngineProvider } from './providers';
 import { SyncProvider } from './sync';
 import { SettingsProvider, useSettings } from './settings';
 import { SyllabusProvider } from './syllabus';
+import { GrammarProvider } from './grammar';
 import { TravelProvider } from './travel';
 import { RouterProvider, matchPath, useRouter } from './router';
 import { ThemeProvider } from './theme';
@@ -45,7 +46,11 @@ export function App() {
               {/* Inside settings, because which words to fetch is decided by
                   the language's target level, which settings owns. */}
               <SyllabusProvider>
-                <Themed />
+                {/* Generated grammar is published content, not the learner's,
+                    so it sits outside the engine and out of the sync blob. */}
+                <GrammarProvider>
+                  <Themed />
+                </GrammarProvider>
               </SyllabusProvider>
             </SettingsProvider>
           </SyncProvider>

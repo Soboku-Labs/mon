@@ -14,18 +14,24 @@ import { api, hasBackend } from './api';
 export interface AiAvailability {
   teacher: boolean;
   origins: boolean;
+  grammar: boolean;
 }
 
-const NONE: AiAvailability = { teacher: false, origins: false };
+const NONE: AiAvailability = { teacher: false, origins: false, grammar: false };
 
 let asked: Promise<AiAvailability> | undefined;
 
 export function aiAvailability(): Promise<AiAvailability> {
   if (!hasBackend) return Promise.resolve(NONE);
-  asked ??= api()
-    .getAiAvailability()
-    // An older server has no /ai route and is simply a server without these
-    // features, which is the state everything here is built to handle.
-    .catch(() => NONE);
+  if (!asked) {
+    asked = api()
+      .getAiAvailability()
+      .then((result): AiAvailability => ({ ...NONE, ...result }))
+      // An older server has no /ai route and is simply a server without these
+      // features, which is the state everything here is built to handle. The
+      // spread above covers the narrower case: a server that predates one of
+      // them answers without that field, and a missing field means off.
+      .catch(() => NONE);
+  }
   return asked;
 }

@@ -2499,3 +2499,6 @@ a { color: var(--accent); }
   color: var(--ink-muted);
 }
 .origin__body { margin: 0; font-size: var(--text-body); line-height: 24px; }
+
+/* The third offer, same quiet line as the other two. */
+.offer--grammar { align-self: flex-start; }

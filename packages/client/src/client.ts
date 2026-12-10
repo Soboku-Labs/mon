@@ -4,6 +4,7 @@ import type {
   AuthErrorCode,
   AuthResult,
   AuthSessionInfo,
+  GeneratedGrammarPoint,
   LanguageSettings,
   LexicalEntry,
   TutorAnswer,
@@ -230,6 +231,19 @@ export class ApiClient {
     return this.request('GET', `/vocabulary-levels?ids=${ids}`, { timeoutMs: 60_000 });
   }
 
+  // ------------------------------------------------------------------- grammar
+
+  /**
+   * Grammar notes for one exam level.
+   *
+   * Public, and slow on a miss: writing a level is the longest generation in
+   * the app, so the timeout is generous and the app asks for one level at a
+   * time rather than the whole track.
+   */
+  getGrammar(levelId: string): Promise<{ levelId: string; points: GeneratedGrammarPoint[] }> {
+    return this.request('GET', `/grammar/${encodeURIComponent(levelId)}`, { timeoutMs: 120_000 });
+  }
+
   // ------------------------------------------------------------------- origins
 
   /**
@@ -255,7 +269,7 @@ export class ApiClient {
    * life — so the screens simply do not show a way to ask for something that
    * cannot be delivered.
    */
-  getAiAvailability(): Promise<{ teacher: boolean; origins: boolean }> {
+  getAiAvailability(): Promise<{ teacher: boolean; origins: boolean; grammar: boolean }> {
     return this.request('GET', '/ai');
   }
 

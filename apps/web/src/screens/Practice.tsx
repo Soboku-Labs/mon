@@ -7,6 +7,7 @@ import {
   getGrammarPoints,
   type GrammarExercise,
 } from '@language-srs/core';
+import { useGeneratedGrammar } from '../grammar';
 import { useEngine } from '../providers';
 import { useRouter } from '../router';
 import { BigButton, Caption, Rise, Row, Screen, TextButton, Title } from '../ui';
@@ -34,7 +35,16 @@ export function Practice({ id }: { id: string }) {
   const { navigate } = useRouter();
   void revision;
 
-  const point = findGrammarPoint(id);
+  /*
+   * Written points first, then generated ones.
+   *
+   * `findGrammarPoint` only knows the repository, so a generated point opened
+   * from the syllabus screen was simply "not found" — the list offered
+   * something it could not then show. Both sources are looked up here, in the
+   * order that prefers what somebody wrote by hand.
+   */
+  const generated = useGeneratedGrammar();
+  const point = findGrammarPoint(id) ?? generated.find(id);
 
   // A new seed per mount, so leaving and coming back is a different sitting
   // rather than the same five questions in the same order.

@@ -162,6 +162,10 @@ export type {
 export { countByStatus, filterDeck, sortDeck, summariseDeck } from './deck';
 export type { DeckEntry, DeckFilter, DeckSort, DeckStatus, SummariseDeckOptions } from './deck';
 
+/** Grammar for the levels nobody wrote: generated per level, grounded in its words. */
+export { buildGrammarRequest, parseGrammarPoints } from './grammar/generate';
+export type { GeneratedGrammarPoint } from './grammar/generate';
+
 /** Where a word comes from: structure, why, history. Generated once, shared by all. */
 export { buildOriginRequest, hasOrigin, parseOrigin } from './origins';
 export type { WordOrigin } from './origins';

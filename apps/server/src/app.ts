@@ -2,6 +2,8 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import {
   CARD_KINDS,
   LANGUAGE_CODES,
+  findExamLevel,
+  getLanguageForLevel,
   type LexicalEntry,
   type StudySessionRecord,
   type TutorContext,
@@ -12,6 +14,7 @@ import { Router, readJsonBody, type RouteContext, type RouteResult } from './htt
 import { AuthService, toPublicUser } from './services/auth.ts';
 import { SettingsService } from './services/settings.ts';
 import { StateConflictError, StateService } from './services/state.ts';
+import type { GrammarService } from './services/grammar.ts';
 import type { OriginsService } from './services/origins.ts';
 import { TutorService } from './services/tutor.ts';
 import type { VocabularyService } from './services/vocabulary.ts';
@@ -50,6 +53,8 @@ export interface AppOptions {
   tutor?: TutorService;
   /** Where words come from. Optional in the same way the teacher is. */
   origins?: OriginsService;
+  /** Grammar for the levels nobody wrote. Optional like the rest. */
+  grammar?: GrammarService;
 }
 
 interface Authenticated {
@@ -72,6 +77,7 @@ export function createApp(options: AppOptions): Server {
   const settings = new SettingsService(options.store);
   const tutor = options.tutor ?? new TutorService();
   const origins = options.origins;
+  const grammar = options.grammar;
   const limits = options.maxBodyBytes ?? { default: 256 * 1024, state: 16 * 1024 * 1024 };
   const allowedOrigins = options.allowedOrigins ?? ['*'];
 
@@ -239,7 +245,11 @@ export function createApp(options: AppOptions): Server {
    */
   router.get('/ai', async () => ({
     status: 200,
-    body: { teacher: tutor.configured, origins: Boolean(origins?.configured) },
+    body: {
+      teacher: tutor.configured,
+      origins: Boolean(origins?.configured),
+      grammar: Boolean(grammar?.configured),
+    },
     cache: 'short' as const,
   }));
 
@@ -268,6 +278,29 @@ export function createApp(options: AppOptions): Server {
     if (!origin) throw new ApiError(404, 'not_found', 'Nothing useful came back for that word.');
 
     return { status: 200, body: origin, cache: 'short' as const };
+  });
+
+  // ---------------------------------------------------------------- grammar
+  //
+  // Public, like the word lists: the grammar of HSK 4 is the same for every
+  // learner who reaches it, which is also why one copy is generated and kept.
+
+  router.get('/grammar/:levelId', async (context) => {
+    if (!grammar) throw new ApiError(404, 'not_found', 'This server has no grammar notes.');
+    const levelId = context.params.levelId!;
+
+    // `findExamTrack` takes a *track* id; the language of a level comes from
+    // its own lookup. Passing the level id to the track lookup 404'd every
+    // request with "No track for hsk3-3", which reads like the level is
+    // unknown rather than that the call was wrong.
+    const level = findExamLevel(levelId);
+    if (!level) throw new ApiError(404, 'not_found', `No level called ${levelId}.`);
+
+    return {
+      status: 200,
+      body: { levelId, points: await grammar.get(getLanguageForLevel(levelId), levelId) },
+      cache: 'short' as const,
+    };
   });
 
   // ------------------------------------------------------------- vocabulary

@@ -36,7 +36,7 @@ function check(what, actual, expected) {
   console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}: ${actual}`);
 }
 
-async function device(label, { tutor } = {}) {
+async function device(label, { tutor, none } = {}) {
   const page = await browser.newContext().then((c) => c.newPage());
   page.on('pageerror', (e) => problems.push(`[${label}] pageerror: ${e.message}`));
   page.on('console', (m) => {
@@ -44,6 +44,26 @@ async function device(label, { tutor } = {}) {
       problems.push(`[${label}] console: ${m.text()}`);
     }
   });
+
+  /*
+   * The absence half stubs the availability answer rather than needing a
+   * server that happens to have no model configured.
+   *
+   * It used to require exactly that, which meant this suite and the grammar
+   * one could not run against the same build — and the failure, when it was
+   * pointed at the wrong server, read as four features being broken rather
+   * than as the suite being run wrong.
+   */
+  if (none) {
+    await page.route(`${API}/ai`, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        headers: { 'access-control-allow-origin': '*' },
+        body: JSON.stringify({ teacher: false, origins: false, grammar: false }),
+      }),
+    );
+  }
 
   if (tutor) {
     // Only the model's side of the boundary is stubbed. Everything the browser
@@ -54,7 +74,7 @@ async function device(label, { tutor } = {}) {
         status: 200,
         contentType: 'application/json',
         headers: { 'access-control-allow-origin': '*' },
-        body: JSON.stringify({ teacher: true, origins: true }),
+        body: JSON.stringify({ teacher: true, origins: true, grammar: true }),
       }),
     );
     await page.route(`${API}/origins`, (route) =>
@@ -122,14 +142,17 @@ async function openAWord(page, index = 0) {
 // --------------------------------------------- a server with nobody behind it
 
 console.log('no key: nothing offers to answer');
-const plain = await device('plain');
+const plain = await device('plain', { none: true });
 await useDemo(plain);
 
-const ai = await (await fetch(`${API}/ai`)).json();
-check('the server says it has no teacher', ai.teacher, false);
-check('and cannot explain words', ai.origins, false);
+// Asserted against what the app was told, not against what this particular
+// server happens to be configured with.
+const ai = await plain.evaluate(async (api) => (await fetch(`${api}/ai`)).json(), API);
+check('told there is no teacher', ai.teacher, false);
+check('nor anything to explain words', ai.origins, false);
+check('nor anything to write grammar', ai.grammar, false);
 
-for (const path of ['/words', '/review']) {
+for (const path of ['/words', '/review', '/learn']) {
   await plain.goto(`${BASE}${path}`, { waitUntil: 'networkidle' });
   await plain.waitForTimeout(1500);
   check(`nothing offered on ${path}`, await plain.locator('.offer, .ask, .origin').count(), 0);

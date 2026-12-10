@@ -4,6 +4,7 @@ import { createApp } from './app.ts';
 import { DEMO_EMAIL, DEMO_PASSWORD, demoLoginRefusal, demoLoginRequested, seedDemoAccount } from './services/demo.ts';
 import { VocabularyService } from './services/vocabulary.ts';
 import { providerFromEnv } from './services/model.ts';
+import { GrammarService } from './services/grammar.ts';
 import { OriginsService } from './services/origins.ts';
 import { TutorService } from './services/tutor.ts';
 import { JsonFileServerStore } from './store/json-file.ts';
@@ -134,14 +135,26 @@ const origins = new OriginsService({
 });
 await origins.load();
 
-const app = createApp({ store, vocabulary, allowedOrigins, tutor, origins });
+/*
+ * Grammar for the levels nobody wrote, cached the same way and for the same
+ * reason: the grammar of HSK 4 is identical for everybody who reaches it, and
+ * writing a level is the longest generation in the app.
+ */
+const grammar = new GrammarService({
+  provider,
+  vocabulary,
+  ...(dataDir === 'memory' ? {} : { path: GrammarService.pathFor(dataDir) }),
+});
+await grammar.load();
+
+const app = createApp({ store, vocabulary, allowedOrigins, tutor, origins, grammar });
 
 app.listen(port, () => {
   console.log(`[api] listening on http://localhost:${port}`);
   console.log(`[api] accounts in ${dataDir === 'memory' ? 'memory (nothing is kept)' : dataDir}`);
   console.log(`[api] vocabulary from ${vocabDir}`);
   console.log(`[api] teacher ${tutor.describe}`);
-  console.log(`[api] word origins ${origins.size} cached`);
+  console.log(`[api] word origins ${origins.size} cached, grammar ${grammar.size} levels`);
 
   if (demoLoginRequested()) {
     // Loud on every boot, not just the one that created it, so an instance
