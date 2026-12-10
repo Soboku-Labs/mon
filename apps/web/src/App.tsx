@@ -14,6 +14,7 @@ import { Words } from './screens/Words';
 import { Vocabulary } from './screens/Vocabulary';
 import { Tones } from './screens/Tones';
 import { Exam } from './screens/Exam';
+import { Lesson } from './screens/Lesson';
 import { Achievements } from './screens/Achievements';
 import { Word } from './screens/Word';
 import { Stats } from './screens/Stats';
@@ -123,6 +124,11 @@ const TITLES: { pattern: string; title: string; description?: string }[] = [
     pattern: '/tones',
     title: 'Tones',
     description: 'Words that differ only by tone, and what changes when syllables meet.',
+  },
+  {
+    pattern: '/lesson',
+    title: 'Chapter',
+    description: 'Grammar taught, drilled, interrupted by cards, then checked.',
   },
   {
     pattern: '/exam',
@@ -288,6 +294,7 @@ function Routes() {
   if (path === '/vocabulary') return <Vocabulary />;
   if (path === '/tones') return <Tones />;
   if (path === '/exam') return <Exam />;
+  if (path === '/lesson') return <Lesson />;
   if (path === '/achievements') return <Achievements />;
   if (path === '/stats') return <Stats />;
   if (path === '/settings') return <Settings />;

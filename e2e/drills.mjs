@@ -102,6 +102,64 @@ check('speaking is sat and not marked', /not marked/i.test(result), true);
 // Unanswered is wrong: on the day, running out of time is a wrong answer.
 check('unanswered counted against it', /not a pass/i.test(result), true);
 
+// ------------------------------------------------ a chapter, not a queue
+
+/*
+ * The app opened on a white button reading "Study" that went straight to a
+ * flashcard queue, with everything else a tile underneath it. So cards were
+ * not a study format, they were the only one anybody was ever pushed into.
+ * What is asserted here is the order: teaching first, cards woven between the
+ * beats rather than stacked, and a check at the end.
+ */
+console.log('\na chapter teaches before it tests');
+await page.goto(`${BASE}/home`, { waitUntil: 'networkidle' });
+await page.waitForTimeout(1500);
+
+const primary = await page.locator('.button').first().innerText();
+console.log(`  main action: ${JSON.stringify(primary.split('\n')[0])}`);
+check('the main action is a chapter', /chapter/i.test(primary), true);
+check('reviewing is still offered', await page.getByText(/just review/i).count() > 0, true);
+
+await page.locator('.button').first().click();
+await page.waitForTimeout(2000);
+check('it opens the lesson', new URL(page.url()).pathname.endsWith('/lesson'), true);
+
+// The first thing on screen must not be a card.
+check('it opens on teaching', await page.locator('.teach').count() > 0, true);
+check('and not on a flashcard', await page.locator('.lessoncard').count(), 0);
+
+const sequence = [];
+for (let i = 0; i < 18; i += 1) {
+  const kind = await page.evaluate(() => {
+    if (document.querySelector('.lessoncard')) return 'card';
+    if (document.querySelector('.exam__q')) return 'check';
+    if (document.querySelector('.pitfall')) return 'pitfall';
+    if (document.querySelector('.teach')) return 'teach';
+    return 'end';
+  });
+  if (kind === 'end') break;
+  sequence.push(kind);
+
+  if (kind === 'card') {
+    const show = page.getByRole('button', { name: 'Show' });
+    if (await show.count()) { await show.click(); await page.waitForTimeout(300); }
+    const good = page.getByRole('button', { name: 'Good' });
+    if (await good.count()) { await good.click(); await page.waitForTimeout(800); continue; }
+  }
+  const next = page.getByRole('button', { name: /^(Next|Mark it|Finish the chapter)$/ });
+  if (!(await next.count())) break;
+  await next.first().click();
+  await page.waitForTimeout(700);
+}
+
+console.log(`  sequence: ${sequence.join(' → ')}`);
+check('cards appear inside the chapter', sequence.includes('card'), true);
+// Not one block: six in a row is a queue again, with grammar on top of it.
+const runs = sequence.join(' ').match(/(?:card ?)+/g) ?? [];
+check('woven between the teaching, not stacked', runs.length > 1, true);
+check('teaching comes first', sequence.indexOf('teach') < sequence.indexOf('card'), true);
+check('and the chapter is checked at the end', sequence.includes('check'), true);
+
 await browser.close();
 
 if (problems.length) {
