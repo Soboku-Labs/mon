@@ -39,6 +39,8 @@ import type { Question } from '../answer';
  */
 
 export type LessonStep =
+  /** A chapter opening, so the flow has visible structure rather than just length. */
+  | { kind: 'chapter'; point: GrammarPoint; index: number; total: number }
   /** The pattern and what it does. */
   | { kind: 'teach'; point: GrammarPoint }
   /** The point in use, as sentences. */
@@ -170,4 +172,113 @@ export function nextLessonChapter(
 export function lessonProgress(chapter: LessonChapter, index: number): number {
   if (chapter.taught === 0) return 1;
   return Math.min(1, index / chapter.taught);
+}
+
+
+// ------------------------------------------------------------------ sessions
+
+/**
+ * A session: chapters one after another, until the work is done.
+ *
+ * The first version stopped at the end of every chapter on a screen reading
+ * "Chapter done — Next chapter / Back to the day". That is a dead end dressed
+ * as a choice: the learner has to decide what to do next at the exact moment
+ * they have least reason to, and the usual answer to a question like that is
+ * to close the tab.
+ *
+ * A chapter is the *start* of the work, not the whole of it. So the chapters
+ * chain, the cards due today are spread across them rather than banked behind
+ * them, and the session ends when there is nothing left rather than when a
+ * chapter happens to finish.
+ *
+ * ## What "automatic" does and does not mean here
+ *
+ * It means never being asked to choose an activity. It does not mean the
+ * screen advancing on its own — teaching is read at the reader's pace, and a
+ * page that moves while somebody is still on it is worse than one that waits.
+ * The learner still presses on; what they no longer do is pick.
+ */
+
+export interface SessionPlan {
+  steps: LessonStep[];
+  chapters: GrammarPoint[];
+  /** Steps that are not a chapter marker, for a bar that measures work. */
+  total: number;
+}
+
+export interface BuildSessionOptions {
+  /** Candidate points, in syllabus order. */
+  points: GrammarPoint[];
+  learned: (id: string) => boolean;
+  /** Every card due now. Spread across the chapters rather than banked. */
+  questions: Question[];
+  /** Builds the check for a chapter, or returns nothing where it cannot. */
+  checkFor?: (point: GrammarPoint, index: number) => ExamQuestion[];
+  /** How many chapters one sitting is. */
+  maxChapters?: number;
+  /** Cards woven into each chapter. */
+  cardsPerChapter?: number;
+  seed?: number;
+}
+
+/**
+ * How many chapters make a sitting.
+ *
+ * Three. Enough that the session is a piece of work rather than a single
+ * point, few enough that it ends while somebody still wants to be there —
+ * which is the whole argument for a session having an end at all.
+ */
+const DEFAULT_MAX_CHAPTERS = 3;
+
+export function buildSession(options: BuildSessionOptions): SessionPlan {
+  const maxChapters = options.maxChapters ?? DEFAULT_MAX_CHAPTERS;
+  const cardsPerChapter = options.cardsPerChapter ?? DEFAULT_MAX_CARDS;
+
+  /*
+   * Unpractised chapters first, then the rest in order.
+   *
+   * A learner who has been through everything should still get a session
+   * rather than an empty screen, and the oldest material is the right thing
+   * to come back to — but new material comes first while there is any.
+   */
+  const fresh = options.points.filter((point) => !options.learned(point.id));
+  const seen = options.points.filter((point) => options.learned(point.id));
+  const chapters = [...fresh, ...seen].slice(0, maxChapters);
+
+  if (chapters.length === 0) return { steps: [], chapters: [], total: 0 };
+
+  const steps: LessonStep[] = [];
+  const queue = [...options.questions];
+
+  chapters.forEach((point, index) => {
+    // Spread rather than banked: the cards belong to the work, not to a
+    // queue waiting behind it.
+    const share = queue.splice(0, cardsPerChapter);
+
+    steps.push({ kind: 'chapter', point, index: index + 1, total: chapters.length });
+    steps.push(
+      ...buildLesson({
+        point,
+        pool: options.points,
+        questions: share,
+        check: options.checkFor?.(point, index) ?? [],
+        seed: (options.seed ?? 1) + index,
+      }).steps,
+    );
+  });
+
+  return {
+    steps,
+    chapters,
+    total: steps.filter((step) => step.kind !== 'chapter').length,
+  };
+}
+
+/** The chapter a step belongs to, for a heading that follows the flow. */
+export function chapterAt(plan: SessionPlan, index: number): GrammarPoint | undefined {
+  for (let at = Math.min(index, plan.steps.length - 1); at >= 0; at -= 1) {
+    const step = plan.steps[at];
+    if (step?.kind === 'chapter') return step.point;
+  }
+  return plan.chapters[0];
 }

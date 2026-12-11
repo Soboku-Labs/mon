@@ -2744,3 +2744,27 @@ a { color: var(--accent); }
 /* Marked, once the check has been handed in. */
 .exam__option--right { border-color: var(--positive); background: color-mix(in srgb, var(--positive) 12%, var(--surface)); }
 .exam__option--wrong { border-color: var(--critical); background: color-mix(in srgb, var(--critical) 12%, var(--surface)); }
+
+/*
+ * The marker that opens a chapter inside a session.
+ *
+ * Centred and quiet — it is a breath between pieces of work, not a screen
+ * with a decision on it. Everything else in the session is left-aligned
+ * reading, so this reads as a divider rather than as another page of content.
+ */
+.chaptermark {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-xl) var(--space-lg);
+  text-align: center;
+}
+.chaptermark__count {
+  font-size: var(--text-caption);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-faint, var(--ink-muted));
+}
+.chaptermark__form { font-size: 56px; font-weight: var(--weight-medium); line-height: 1.1; }
+.chaptermark__title { font-size: var(--text-title); font-weight: var(--weight-medium); margin: 0; }

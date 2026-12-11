@@ -157,6 +157,50 @@ async function selectedLevel(page) {
  * which made one assertion fail for want of a `goto` rather than for the
  * reason it was written.
  */
+/**
+ * Press a stepper and wait for the number to catch up.
+ *
+ * Clicking on a fixed timer and then reading the value is a race, and on a
+ * loaded machine it lost: the suite read one click behind the app and then
+ * reported the *server* as wrong by exactly one step, in whichever of the
+ * three languages happened to be unlucky. Waiting for the displayed number to
+ * change is the same thing the learner does, and it cannot be early.
+ */
+async function nudge(page, label, direction, times) {
+  const row = page.locator('.stepper', { has: page.locator('.stepper__label', { hasText: label }) });
+  const value = row.first().locator('.stepper__value');
+  for (let i = 0; i < times; i += 1) {
+    const before = (await value.innerText()).trim();
+    await page.getByRole('button', { name: `${direction} ${label}` }).click();
+    for (let waited = 0; waited < 4000; waited += 100) {
+      if ((await value.innerText()).trim() !== before) break;
+      await page.waitForTimeout(100);
+    }
+  }
+  return (await value.innerText()).trim();
+}
+
+/** The value a stepper settles on, giving a pull across the network time. */
+async function arrives(page, label, wanted, within = 8000) {
+  /*
+   * Reopened each time, not re-read.
+   *
+   * The pull happens when the language is opened and the settings screen
+   * reads the store as it mounts, so polling the same painted screen asks the
+   * same stale render over and over. Going back and in again is what a person
+   * would do, and it is the only thing that picks the answer up.
+   */
+  let seen = await stepper(page, label);
+  for (let waited = 0; waited < within && seen !== wanted; waited += 500) {
+    await page.goto(`${BASE}/home`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(500);
+    await page.goto(`${BASE}/settings`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(700);
+    seen = await stepper(page, label);
+  }
+  return seen;
+}
+
 async function stepper(page, label) {
   if (new URL(page.url()).pathname !== '/settings') {
     await page.goto(`${BASE}/settings`, { waitUntil: 'networkidle' });
@@ -184,12 +228,8 @@ await laptop.goto(`${BASE}/settings`, { waitUntil: 'networkidle' });
 await laptop.waitForTimeout(700);
 await laptop.getByRole('button', { name: 'HSK 3', exact: true }).click();
 await laptop.waitForTimeout(400);
-for (let i = 0; i < 5; i += 1) {
-  await laptop.getByRole('button', { name: 'Increase New cards' }).click();
-  await laptop.waitForTimeout(120);
-}
+const laptopZhNew = await nudge(laptop, 'New cards', 'Increase', 5);
 const laptopZhLevel = await selectedLevel(laptop);
-const laptopZhNew = await stepper(laptop, 'New cards');
 console.log(`  laptop zh: ${laptopZhLevel}, ${laptopZhNew} new/day`);
 
 // Japanese: a different level and a slower pace. This is the one that was
@@ -199,12 +239,8 @@ await laptop.goto(`${BASE}/settings`, { waitUntil: 'networkidle' });
 await laptop.waitForTimeout(700);
 await laptop.getByRole('button', { name: 'N4', exact: true }).click();
 await laptop.waitForTimeout(400);
-for (let i = 0; i < 2; i += 1) {
-  await laptop.getByRole('button', { name: 'Decrease New cards' }).click();
-  await laptop.waitForTimeout(120);
-}
+const laptopJaNew = await nudge(laptop, 'New cards', 'Decrease', 2);
 const laptopJaLevel = await selectedLevel(laptop);
-const laptopJaNew = await stepper(laptop, 'New cards');
 console.log(`  laptop ja: ${laptopJaLevel}, ${laptopJaNew} new/day`);
 
 await laptop.waitForTimeout(1500);
@@ -266,11 +302,7 @@ await laptop.goto(`${BASE}/settings`, { waitUntil: 'networkidle' });
 await laptop.waitForTimeout(700);
 await laptop.getByRole('button', { name: 'TOPIK II', exact: true }).click().catch(() => {});
 await laptop.waitForTimeout(400);
-for (let i = 0; i < 3; i += 1) {
-  await laptop.getByRole('button', { name: 'Increase Reviews' }).click();
-  await laptop.waitForTimeout(120);
-}
-const laptopKoReviews = await stepper(laptop, 'Reviews');
+const laptopKoReviews = await nudge(laptop, 'Reviews', 'Increase', 3);
 console.log(`  laptop ko: ${laptopKoReviews} reviews/day`);
 await laptop.waitForTimeout(1500);
 
@@ -293,7 +325,16 @@ await laptop.waitForTimeout(1500);
  * studying. Reverting the fix puts that failure back, twice out of two.
  */
 check('entering Korean', await enter(phone, 'ko'), '/home');
-check('phone Korean reviews/day', await stepper(phone, 'Reviews'), laptopKoReviews);
+/*
+ * Waited for rather than read once.
+ *
+ * Korean was set up on the laptop *after* this phone signed in, so the phone
+ * has no idea the language exists until it opens it and pulls. That pull is a
+ * round trip, and asserting the instant the settings screen paints measured
+ * the request rather than its answer — the suite read the default 120 and
+ * called a working app broken.
+ */
+check('phone Korean reviews/day', await arrives(phone, 'Reviews', laptopKoReviews), laptopKoReviews);
 
 // ------------------------------------------------- the screen says which is which
 

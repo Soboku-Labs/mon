@@ -125,19 +125,20 @@ await page.waitForTimeout(2000);
 check('it opens the lesson', new URL(page.url()).pathname.endsWith('/lesson'), true);
 
 // The first thing on screen must not be a card.
-check('it opens on teaching', await page.locator('.teach').count() > 0, true);
+check('it opens on a chapter marker', await page.locator('.chaptermark').count() > 0, true);
 check('and not on a flashcard', await page.locator('.lessoncard').count(), 0);
 
 const sequence = [];
-for (let i = 0; i < 18; i += 1) {
+for (let i = 0; i < 80; i += 1) {
   const kind = await page.evaluate(() => {
+    if (document.querySelector('.chaptermark')) return 'chapter';
     if (document.querySelector('.lessoncard')) return 'card';
     if (document.querySelector('.exam__q')) return 'check';
     if (document.querySelector('.pitfall')) return 'pitfall';
     if (document.querySelector('.teach')) return 'teach';
     return 'end';
   });
-  if (kind === 'end') break;
+  if (kind === 'end') { sequence.push('end'); break; }
   sequence.push(kind);
 
   if (kind === 'card') {
@@ -146,7 +147,7 @@ for (let i = 0; i < 18; i += 1) {
     const good = page.getByRole('button', { name: 'Good' });
     if (await good.count()) { await good.click(); await page.waitForTimeout(800); continue; }
   }
-  const next = page.getByRole('button', { name: /^(Next|Mark it|Finish the chapter)$/ });
+  const next = page.getByRole('button', { name: /^(Begin|Next|Mark it|Carry on)$/ });
   if (!(await next.count())) break;
   await next.first().click();
   await page.waitForTimeout(700);
@@ -159,6 +160,22 @@ const runs = sequence.join(' ').match(/(?:card ?)+/g) ?? [];
 check('woven between the teaching, not stacked', runs.length > 1, true);
 check('teaching comes first', sequence.indexOf('teach') < sequence.indexOf('card'), true);
 check('and the chapter is checked at the end', sequence.includes('check'), true);
+
+/*
+ * A chapter is the start of the work, not the whole of it. The first version
+ * dead-ended on "Chapter done — Next chapter / Back to the day", which asks
+ * the learner to choose at the moment they have least reason to.
+ */
+const chapters = sequence.filter((kind) => kind === 'chapter').length;
+console.log(`  chapters in the sitting: ${chapters}`);
+check('more than one chapter in a sitting', chapters > 1, true);
+check(
+  'the session continues past the first check',
+  sequence.indexOf('check') < sequence.lastIndexOf('chapter'),
+  true,
+);
+// And it still ends, rather than running forever.
+check('it reaches an ending', sequence[sequence.length - 1], 'end');
 
 await browser.close();
 
