@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildLesson, lessonProgress, nextLessonChapter } from './index';
+import { buildLesson, buildSession, chapterAt, lessonProgress, nextLessonChapter } from './index';
 import type { GrammarPoint } from '../grammar';
 import type { Question } from '../answer';
 
@@ -135,5 +135,79 @@ describe('which chapter opens', () => {
 
   it('is nothing at all where the language has no grammar yet', () => {
     expect(nextLessonChapter([], () => false)).toBeUndefined();
+  });
+});
+
+
+describe('a session, which a chapter starts rather than is', () => {
+  const points = [POINT, { ...POINT, id: 'ja-ga', form: 'が' }, { ...POINT, id: 'ja-wo', form: 'を' }];
+  const questions = Array.from({ length: 9 }, (_, i) => question(`q${i}`));
+
+  it('chains chapters instead of stopping after one', () => {
+    /*
+     * The first version ended every chapter on "Chapter done — Next chapter
+     * / Back to the day". That is a dead end dressed as a choice: the learner
+     * decides what to do next at the moment they have least reason to, and
+     * the usual answer to a question like that is to close the tab.
+     */
+    const plan = buildSession({ points, learned: () => false, questions });
+    expect(plan.chapters).toHaveLength(3);
+    expect(kinds(plan.steps).filter((kind) => kind === 'chapter')).toHaveLength(3);
+  });
+
+  it('opens on a chapter marker, then teaches', () => {
+    const plan = buildSession({ points, learned: () => false, questions });
+    expect(plan.steps[0]!.kind).toBe('chapter');
+    expect(plan.steps[1]!.kind).toBe('teach');
+  });
+
+  it('spreads the cards across the chapters rather than banking them', () => {
+    // The cards belong to the work, not to a queue waiting behind it.
+    const plan = buildSession({ points, learned: () => false, questions, cardsPerChapter: 3 });
+    const marks = kinds(plan.steps);
+    const chapterStarts = marks.flatMap((kind, i) => (kind === 'chapter' ? [i] : []));
+    const inFirst = marks.slice(chapterStarts[0], chapterStarts[1]).filter((k) => k === 'card');
+    const inLast = marks.slice(chapterStarts[2]).filter((k) => k === 'card');
+    expect(inFirst.length).toBeGreaterThan(0);
+    expect(inLast.length).toBeGreaterThan(0);
+  });
+
+  it('takes unpractised chapters before ones already seen', () => {
+    const plan = buildSession({
+      points,
+      learned: (id) => id === 'ja-wa',
+      questions: [],
+      maxChapters: 2,
+    });
+    expect(plan.chapters.map((p) => p.id)).toEqual(['ja-ga', 'ja-wo']);
+  });
+
+  it('still gives a session to somebody who has been through everything', () => {
+    // "Nothing left" is a worse answer than the oldest material again.
+    const plan = buildSession({ points, learned: () => true, questions: [], maxChapters: 2 });
+    expect(plan.chapters).toHaveLength(2);
+  });
+
+  it('ends rather than running forever', () => {
+    const plan = buildSession({ points, learned: () => false, questions, maxChapters: 2 });
+    expect(plan.chapters).toHaveLength(2);
+  });
+
+  it('is empty where the language has no grammar at all', () => {
+    const plan = buildSession({ points: [], learned: () => false, questions });
+    expect(plan.steps).toEqual([]);
+  });
+
+  it('knows which chapter any step belongs to', () => {
+    const plan = buildSession({ points, learned: () => false, questions: [] });
+    expect(chapterAt(plan, 0)!.id).toBe('ja-wa');
+    const second = kinds(plan.steps).indexOf('chapter', 1);
+    expect(chapterAt(plan, second)!.id).toBe('ja-ga');
+    expect(chapterAt(plan, second - 1)!.id).toBe('ja-wa');
+  });
+
+  it('does not count chapter markers as work', () => {
+    const plan = buildSession({ points, learned: () => false, questions: [] });
+    expect(plan.total).toBe(plan.steps.length - plan.chapters.length);
   });
 });

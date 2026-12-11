@@ -1,20 +1,18 @@
 import { useMemo, useState } from 'react';
 import {
   BLANK,
-  buildLesson,
   buildMockExam,
+  buildSession,
   canSitExam,
+  chapterAt,
   findExamLevel,
   getGrammarPoints,
-  lessonProgress,
-  markExam,
-  nextLessonChapter,
   type ExamQuestion,
   type GrammarExercise,
   type GrammarPoint,
-  type LessonChapter,
   type LessonStep,
   type Question,
+  type SessionPlan,
 } from '@language-srs/core';
 import { useEngine } from '../providers';
 import { useRouter } from '../router';
@@ -22,7 +20,7 @@ import { useGeneratedGrammar } from '../grammar';
 import { BigButton, Caption, ProgressBar, Rise, Screen, TextButton, Title } from '../ui';
 
 /**
- * A chapter, rather than a queue.
+ * A session, which a chapter starts rather than is.
  *
  * The app opened on a white button reading "Study" that went to a flashcard
  * queue, with everything else — the grammar, the tones, the exam shape — as a
@@ -50,46 +48,55 @@ export function Lesson() {
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [marked, setMarked] = useState(false);
 
-  const chapter = useMemo<LessonChapter | undefined>(() => {
+  const plan = useMemo<SessionPlan>(() => {
     const profile = engine.getProfile(code);
     const points: GrammarPoint[] = [
       ...getGrammarPoints(code),
       ...generated.pointsFor(profile.targetLevelId),
     ];
 
-    const point = nextLessonChapter(points, (id) => engine.isGrammarLearned(id));
-    if (!point) return undefined;
-
-    const { questions } = engine.getQuestions({ code, sessionLimit: 6 });
+    /*
+     * Every card due now, not six. They are spread across the chapters by the
+     * session builder, so a learner who works a sitting has also done their
+     * reviews rather than leaving a queue behind the lesson.
+     */
+    const { questions } = engine.getQuestions({ code, sessionLimit: 18 });
     const level = findExamLevel(profile.targetLevelId);
     const entries = engine.getEntries(code);
+    const sittable = Boolean(level) && canSitExam(entries, profile.targetLevelId, code);
 
-    /*
-     * The check, built from the same syllabus the paper would use.
-     *
-     * Only where there is enough vocabulary to make four distinct options —
-     * otherwise the "check" is three questions with the same distractors and
-     * teaches somebody to recognise the shape of the list.
-     */
-    const check: ExamQuestion[] =
-      level && canSitExam(entries, profile.targetLevelId, code)
-        ? buildMockExam({
-            level,
-            languageCode: code,
-            entries,
-            perSection: 3,
-            seed: index + 1,
-          })
-            .sections.flatMap((section) => section.questions)
-            .filter((question) => question.scored)
-            .slice(0, 5)
-        : [];
-
-    return buildLesson({ point, pool: points, questions, check, seed: 1 });
+    return buildSession({
+      points,
+      learned: (id) => engine.isGrammarLearned(id),
+      questions,
+      /*
+       * The check, built from the same syllabus the paper would use — and
+       * seeded per chapter so the three checks in a sitting are not the same
+       * five questions three times.
+       *
+       * Only where there is enough vocabulary to make four distinct options;
+       * otherwise the "check" teaches somebody to recognise the shape of the
+       * list rather than the language.
+       */
+      checkFor: (_point, at) =>
+        sittable && level
+          ? buildMockExam({
+              level,
+              languageCode: code,
+              entries,
+              perSection: 3,
+              seed: at + 1,
+            })
+              .sections.flatMap((section) => section.questions)
+              .filter((question) => question.scored)
+              .slice(0, 5)
+          : [],
+      seed: 1,
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [engine, revision, code, generated]);
 
-  if (!chapter) {
+  if (plan.steps.length === 0) {
     return (
       <Screen>
         <Title>Nothing to teach yet</Title>
@@ -103,36 +110,48 @@ export function Lesson() {
     );
   }
 
-  const step = chapter.steps[index];
+  const step = plan.steps[index];
+  const chapter = chapterAt(plan, index);
 
   if (!step) {
     return (
       <Screen>
         <Rise index={0}>
-          <Title>Chapter done</Title>
+          <Title>Done for now</Title>
           <Caption>
-            {chapter.point.title} — read, drilled and checked. The cards you answered have gone
-            back into the schedule.
+            {plan.chapters.length === 1
+              ? `${plan.chapters[0]!.title} — read, drilled and checked.`
+              : `${plan.chapters.length} chapters read, drilled and checked.`}{' '}
+            The cards you answered have gone back into the schedule.
           </Caption>
         </Rise>
         <Rise index={1}>
-          <BigButton
-            label="Next chapter"
+          <BigButton label="Back to the day" onClick={() => navigate('/home')} />
+          <TextButton
+            label="Keep going"
+            muted
             onClick={() => {
-              void mutate((instance) => instance.setGrammarLearned(chapter.point.id, true));
               setIndex(0);
               setAnswers({});
               setMarked(false);
             }}
           />
-          <TextButton label="Back to the day" muted onClick={() => navigate('/home')} />
         </Rise>
       </Screen>
     );
   }
 
+  /*
+   * A chapter is marked learned as the session leaves it, not when a learner
+   * presses a button called "Next chapter" — there is no such button any more.
+   */
   const advance = () => {
+    const next = plan.steps[index + 1];
+    if (chapter && (next === undefined || next.kind === 'chapter')) {
+      void mutate((instance) => instance.setGrammarLearned(chapter.id, true));
+    }
     setRevealed(false);
+    setMarked(false);
     setIndex((at) => at + 1);
   };
 
@@ -140,12 +159,15 @@ export function Lesson() {
     <Screen>
       <Rise index={0}>
         <div className="lesson__bar">
-          <span className="lesson__chapter">{chapter.point.title}</span>
+          {/* The marker says the title in full underneath; twice is noise. */}
+          <span className="lesson__chapter">
+            {step.kind === 'chapter' ? '' : chapter?.title}
+          </span>
           <span className="lesson__step">
-            {Math.min(index + 1, chapter.taught)} / {chapter.taught}
+            {Math.min(index + 1, plan.total)} / {plan.total}
           </span>
         </div>
-        <ProgressBar value={lessonProgress(chapter, index)} />
+        <ProgressBar value={Math.min(index / Math.max(plan.total, 1), 1)} />
       </Rise>
 
       <Rise index={1}>
@@ -168,14 +190,16 @@ export function Lesson() {
       <Rise index={2}>
         {step.kind === 'card' ? null : step.kind === 'check' ? (
           marked ? (
-            <BigButton label="Finish the chapter" onClick={advance} />
+            <BigButton label="Carry on" onClick={advance} />
           ) : (
             <BigButton label="Mark it" onClick={() => setMarked(true)} />
           )
+        ) : step.kind === 'chapter' ? (
+          <BigButton label="Begin" onClick={advance} />
         ) : (
           <BigButton label="Next" onClick={advance} />
         )}
-        <TextButton label="Leave the chapter" muted onClick={back} />
+        <TextButton label="Leave" muted onClick={back} />
       </Rise>
     </Screen>
   );
@@ -203,6 +227,21 @@ function StepView({
   onMark: () => void;
 }) {
   switch (step.kind) {
+    /*
+     * The marker that starts a chapter. Small on purpose: it says where the
+     * session has got to, it is not a menu.
+     */
+    case 'chapter':
+      return (
+        <section className="chaptermark">
+          <span className="chaptermark__count">
+            Chapter {step.index} of {step.total}
+          </span>
+          <span className="chaptermark__form">{step.point.form}</span>
+          <h2 className="chaptermark__title">{step.point.title}</h2>
+        </section>
+      );
+
     case 'teach':
       return (
         <section className="teach">
