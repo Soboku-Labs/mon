@@ -72,3 +72,45 @@ describe('the grammar syllabus', () => {
     }
   });
 });
+
+/**
+ * The background notes: where a form came from, and what using it says.
+ *
+ * None of this can be tested for truth — a test cannot know whether 很 really
+ * is the same word as 狠. What it can hold is that the notes exist on the
+ * points the app ships, that they are written as prose rather than as a
+ * fragment, and that they stay separate concerns: history is not a place to
+ * put a usage tip, and the two fields were split precisely because the first
+ * draft kept collapsing them.
+ */
+describe('where the form came from', () => {
+  const written = LANGUAGE_CODES.flatMap((code) => getGrammarPoints(code));
+
+  it('every hand-written point says where it came from', () => {
+    for (const point of written) {
+      expect(point.history, point.id).toBeTruthy();
+      expect(point.history!.length, point.id).toBeGreaterThan(80);
+    }
+  });
+
+  it('and says what using it means socially', () => {
+    /*
+     * Asserted as "nearly all" rather than "all" on purpose. A point with
+     * nothing interesting to say about its social weight should be left blank
+     * rather than given an invented note, and this test must not be the
+     * reason somebody writes one.
+     */
+    const withCulture = written.filter((point) => point.culture);
+    expect(withCulture.length).toBeGreaterThan(written.length - 3);
+  });
+
+  it('writes them as prose, not as notes to self', () => {
+    for (const point of written) {
+      for (const note of [point.history, point.culture].filter(Boolean) as string[]) {
+        expect(note.trim(), point.id).toBe(note);
+        expect(note.endsWith('.'), point.id).toBe(true);
+        expect(note.startsWith('-'), point.id).toBe(false);
+      }
+    }
+  });
+});

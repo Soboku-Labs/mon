@@ -129,9 +129,12 @@ check('it opens on a chapter marker', await page.locator('.chaptermark').count()
 check('and not on a flashcard', await page.locator('.lessoncard').count(), 0);
 
 const sequence = [];
+const quoted = [];
 for (let i = 0; i < 80; i += 1) {
   const kind = await page.evaluate(() => {
     if (document.querySelector('.chaptermark')) return 'chapter';
+    if (document.querySelector('.voice')) return 'voice';
+    if (document.querySelector('.origin__section')) return 'background';
     if (document.querySelector('.lessoncard')) return 'card';
     if (document.querySelector('.exam__q')) return 'check';
     if (document.querySelector('.pitfall')) return 'pitfall';
@@ -146,6 +149,10 @@ for (let i = 0; i < 80; i += 1) {
     if (await show.count()) { await show.click(); await page.waitForTimeout(300); }
     const good = page.getByRole('button', { name: 'Good' });
     if (await good.count()) { await good.click(); await page.waitForTimeout(800); continue; }
+  }
+  if (kind === 'voice') {
+    // Captured as it goes past, so the assertions below can read it.
+    quoted.push(await page.locator('.voice').innerText());
   }
   const next = page.getByRole('button', { name: /^(Begin|Next|Mark it|Carry on)$/ });
   if (!(await next.count())) break;
@@ -176,6 +183,26 @@ check(
 );
 // And it still ends, rather than running forever.
 check('it reaches an ending', sequence[sequence.length - 1], 'end');
+
+/*
+ * The chapter teaches more than the pattern.
+ *
+ * Where a form came from and what reaching for it says about you are the two
+ * things a flashcard can never carry, and they are most of why somebody would
+ * rather read a chapter than grind a deck.
+ */
+console.log('\nhistory, culture, and a line from the language');
+check('the chapter says where the form came from', sequence.includes('background'), true);
+
+console.log(`  lines quoted: ${quoted.length}`);
+check('lines are set between the chapters', quoted.length > 1, true);
+// Two chapters closing on the same proverb reads as a bug.
+check('and none of them repeats', new Set(quoted).size, quoted.length);
+// A quotation with nowhere to check it is indistinguishable from an invented
+// one, so every line on screen must name its source.
+const sourced = quoted.every((line) => /proverb|Analects|Daodejing|\d{4}|Xunzi|folk|Hunminjeongeum|Kiều|Records|Kakyō|composed|Learning/i.test(line));
+check('every line names where it is from', sourced, true);
+console.log(`  first line: ${JSON.stringify((quoted[0] ?? '').replace(/\n/g, ' · ').slice(0, 150))}`);
 
 await browser.close();
 
