@@ -211,3 +211,77 @@ describe('a session, which a chapter starts rather than is', () => {
     expect(plan.total).toBe(plan.steps.length - plan.chapters.length);
   });
 });
+
+describe('the background, and a line to close on', () => {
+  const withNotes: GrammarPoint = {
+    ...POINT,
+    history: 'Written は and said wa, because a sound change happened and the spelling never caught up.',
+    culture: 'は is also how a sentence is politely left unfinished.',
+  };
+
+  it('puts where-it-came-from between seeing the pattern and using it', () => {
+    const marks = kinds(buildLesson({ point: withNotes, questions: [] }).steps);
+    expect(marks.indexOf('background')).toBeGreaterThan(marks.indexOf('examples'));
+    expect(marks.indexOf('background')).toBeLessThan(marks.indexOf('drill'));
+  });
+
+  it('leaves it out where nothing is written, rather than showing an empty heading', () => {
+    // Every generated point is in this position.
+    expect(kinds(buildLesson({ point: POINT, questions: [] }).steps)).not.toContain('background');
+  });
+
+  it('shows it where only one of the two is written', () => {
+    const onlyHistory = { ...POINT, history: 'It used to mean something else entirely.' };
+    expect(kinds(buildLesson({ point: onlyHistory, questions: [] }).steps)).toContain('background');
+  });
+
+  it('closes each chapter with a different line', () => {
+    const voices = ['a', 'b', 'c'].map((id) => ({
+      id,
+      languageCode: 'ja' as const,
+      text: id,
+      translation: 'a line',
+      who: 'ことわざ',
+      source: 'proverb',
+    }));
+    const plan = buildSession({
+      points: [POINT, { ...POINT, id: 'ja-ga' }, { ...POINT, id: 'ja-wo' }],
+      learned: () => false,
+      questions: [],
+      voices,
+    });
+    const said = plan.steps.flatMap((step) => (step.kind === 'voice' ? [step.voice.id] : []));
+    expect(said).toHaveLength(3);
+    expect(new Set(said).size).toBe(3);
+  });
+
+  it('puts the line after the chapter rather than in the middle of it', () => {
+    const voices = [
+      { id: 'a', languageCode: 'ja' as const, text: 'a', translation: 'a line', who: 'x', source: 'y' },
+    ];
+    const plan = buildSession({
+      points: [POINT, { ...POINT, id: 'ja-ga' }],
+      learned: () => false,
+      questions: [],
+      voices,
+      maxChapters: 2,
+    });
+    const marks = kinds(plan.steps);
+    // The one line goes to the first chapter, immediately before the next opens.
+    expect(marks[marks.indexOf('voice') + 1]).toBe('chapter');
+  });
+
+  it('runs the session without any lines at all', () => {
+    const plan = buildSession({ points: [POINT], learned: () => false, questions: [] });
+    expect(kinds(plan.steps)).not.toContain('voice');
+    expect(plan.steps.length).toBeGreaterThan(0);
+  });
+
+  it('does not count a quotation as work done', () => {
+    const voices = [
+      { id: 'a', languageCode: 'ja' as const, text: 'a', translation: 'a line', who: 'x', source: 'y' },
+    ];
+    const plan = buildSession({ points: [POINT], learned: () => false, questions: [], voices });
+    expect(plan.total).toBe(plan.steps.length - 2); // the marker and the line
+  });
+});

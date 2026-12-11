@@ -3,6 +3,7 @@ import type { GrammarPoint } from '../grammar';
 import { shuffleWith } from '../utils/random';
 import type { ExamQuestion } from '../exam';
 import type { Question } from '../answer';
+import type { Voice } from '../voices';
 
 /**
  * A chapter: taught, drilled, interrupted by cards, then checked.
@@ -45,6 +46,8 @@ export type LessonStep =
   | { kind: 'teach'; point: GrammarPoint }
   /** The point in use, as sentences. */
   | { kind: 'examples'; point: GrammarPoint }
+  /** Where the form came from, and what using it says about you. */
+  | { kind: 'background'; point: GrammarPoint }
   /** The mistake learners reliably make. */
   | { kind: 'pitfall'; point: GrammarPoint }
   /** One of the existing grammar exercises: match, blank, type or recall. */
@@ -52,7 +55,9 @@ export type LessonStep =
   /** A real scheduler card, graded through the engine like any other. */
   | { kind: 'card'; question: Question }
   /** The chapter check: exam-format questions, marked together. */
-  | { kind: 'check'; questions: ExamQuestion[] };
+  | { kind: 'check'; questions: ExamQuestion[] }
+  /** A line from the language, set between the chapters. */
+  | { kind: 'voice'; voice: Voice };
 
 export interface LessonChapter {
   /** The grammar point this chapter is about. */
@@ -98,6 +103,14 @@ export function buildLesson(options: BuildLessonOptions): LessonChapter {
   const beats: LessonStep[] = [
     { kind: 'teach', point },
     { kind: 'examples', point },
+    /*
+     * The background sits here, between seeing the pattern and being asked to
+     * use it — late enough that 是 means something, early enough that the
+     * drills land on a form somebody has a reason for rather than a rule they
+     * have been handed. Omitted where there is nothing written, which is every
+     * generated point: an empty "Where this comes from" is worse than none.
+     */
+    ...(point.history || point.culture ? [{ kind: 'background' as const, point }] : []),
     ...exercises.map((exercise): LessonStep => ({ kind: 'drill', exercise })),
     // Only where there is one to show.
     ...(point.pitfall ? [{ kind: 'pitfall' as const, point }] : []),
@@ -216,6 +229,14 @@ export interface BuildSessionOptions {
   checkFor?: (point: GrammarPoint, index: number) => ExamQuestion[];
   /** How many chapters one sitting is. */
   maxChapters?: number;
+  /**
+   * Lines from the language to close each chapter with.
+   *
+   * Passed in rather than looked up so that core stays a library: the caller
+   * knows which language is open, and a session can be built for a language
+   * that has no lines yet without this module knowing anything about it.
+   */
+  voices?: Voice[];
   /** Cards woven into each chapter. */
   cardsPerChapter?: number;
   seed?: number;
@@ -250,6 +271,8 @@ export function buildSession(options: BuildSessionOptions): SessionPlan {
   const steps: LessonStep[] = [];
   const queue = [...options.questions];
 
+  const voices = [...(options.voices ?? [])];
+
   chapters.forEach((point, index) => {
     // Spread rather than banked: the cards belong to the work, not to a
     // queue waiting behind it.
@@ -265,12 +288,27 @@ export function buildSession(options: BuildSessionOptions): SessionPlan {
         seed: (options.seed ?? 1) + index,
       }).steps,
     );
+
+    /*
+     * A line to close on, between this chapter and the next.
+     *
+     * After the check rather than before it, so it reads as a breath taken
+     * between two pieces of work. The last chapter gets one too: it lands
+     * immediately before the session ends, which is the right place for a
+     * sentence somebody might actually carry out of the room.
+     */
+    const voice = voices.shift();
+    if (voice) steps.push({ kind: 'voice', voice });
   });
 
   return {
     steps,
     chapters,
-    total: steps.filter((step) => step.kind !== 'chapter').length,
+    /*
+     * Markers and quotations are not work. Counting them would make the bar
+     * claim progress for a screen nobody did anything on.
+     */
+    total: steps.filter((step) => step.kind !== 'chapter' && step.kind !== 'voice').length,
   };
 }
 

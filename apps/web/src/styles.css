@@ -2768,3 +2768,57 @@ a { color: var(--accent); }
 }
 .chaptermark__form { font-size: 56px; font-weight: var(--weight-medium); line-height: 1.1; }
 .chaptermark__title { font-size: var(--text-title); font-weight: var(--weight-medium); margin: 0; }
+
+/*
+ * A line from the language, set between the chapters.
+ *
+ * Centred like the chapter marker, because both are punctuation rather than
+ * content — the eye should know without reading that this is a pause. The
+ * quotation is large and the attribution small and quiet: the point is the
+ * sentence, but the source has to be there, because a quotation with nowhere
+ * to check it is indistinguishable from an invented one.
+ */
+.voice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-sm);
+  margin: 0;
+  padding: var(--space-xl) var(--space-lg);
+  text-align: center;
+}
+.voice__text {
+  margin: 0;
+  font-size: 30px;
+  line-height: 1.5;
+  font-weight: var(--weight-medium);
+  max-width: 24em;
+}
+.voice__reading {
+  font-size: var(--text-body);
+  color: var(--ink-muted);
+  font-style: italic;
+}
+.voice__translation {
+  margin: var(--space-sm) 0 0;
+  font-size: var(--text-body);
+  color: var(--ink-muted);
+  max-width: 34em;
+}
+.voice__who {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: var(--space-md);
+  font-size: var(--text-caption);
+  color: var(--ink-muted);
+}
+.voice__note { color: var(--ink-faint, var(--ink-muted)); }
+.voice__source { color: var(--ink-faint, var(--ink-muted)); }
+
+/* Two labelled halves of the background note, with air between them. */
+.teach .origin__section + .origin__section { margin-top: var(--space-lg); }
+
+@media (max-width: 520px) {
+  .voice__text { font-size: 24px; }
+}

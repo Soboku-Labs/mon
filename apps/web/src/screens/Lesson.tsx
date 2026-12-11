@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   BLANK,
   buildMockExam,
@@ -7,6 +7,7 @@ import {
   chapterAt,
   findExamLevel,
   getGrammarPoints,
+  pickVoices,
   type ExamQuestion,
   type GrammarExercise,
   type GrammarPoint,
@@ -38,7 +39,7 @@ import { BigButton, Caption, ProgressBar, Rise, Screen, TextButton, Title } from
  * would be a tutorial running a separate, parallel account of what they know.
  */
 export function Lesson() {
-  const { engine, revision, grade, mutate } = useEngine();
+  const { engine, grade, mutate } = useEngine();
   const { navigate, back } = useRouter();
   const generated = useGeneratedGrammar();
 
@@ -48,7 +49,7 @@ export function Lesson() {
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [marked, setMarked] = useState(false);
 
-  const plan = useMemo<SessionPlan>(() => {
+  const build = useCallback<() => SessionPlan>(() => {
     const profile = engine.getProfile(code);
     const points: GrammarPoint[] = [
       ...getGrammarPoints(code),
@@ -91,10 +92,48 @@ export function Lesson() {
               .filter((question) => question.scored)
               .slice(0, 5)
           : [],
+      /*
+       * A different handful every sitting, keyed to the day rather than to
+       * the lesson — a fixed rotation is noticed within a week and then
+       * skipped, and a line that changes while somebody is mid-chapter is
+       * worse than one that does not.
+       */
+      voices: pickVoices(code, { count: 3, seed: daySeed() }),
       seed: 1,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [engine, revision, code, generated]);
+  }, [engine, code, generated]);
+
+  /*
+   * Built once and held, not recomputed as the engine changes.
+   *
+   * This was a memo keyed on the engine's revision, and every graded card and
+   * every chapter marked learned bumped that revision — so the plan was
+   * rebuilt underneath a learner who was halfway through it, while `index`
+   * went on pointing at a position in the plan that no longer existed. The
+   * visible symptom was the last chapter's closing line appearing twice; the
+   * invisible one was that finishing a chapter reordered the chapters still
+   * to come, because learned points sort behind fresh ones.
+   *
+   * A session is a plan made at the start and then followed. Pressing "Keep
+   * going" is what asks for a new one.
+   */
+  const [plan, setPlan] = useState<SessionPlan>(build);
+
+  const restart = useCallback(() => {
+    setPlan(build());
+    setIndex(0);
+    setRevealed(false);
+    setAnswers({});
+    setMarked(false);
+  }, [build]);
+
+  // A different language, or grammar that has finished generating, is a
+  // different session rather than a different position in this one.
+  useEffect(() => {
+    restart();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [code, generated]);
 
   if (plan.steps.length === 0) {
     return (
@@ -127,15 +166,7 @@ export function Lesson() {
         </Rise>
         <Rise index={1}>
           <BigButton label="Back to the day" onClick={() => navigate('/home')} />
-          <TextButton
-            label="Keep going"
-            muted
-            onClick={() => {
-              setIndex(0);
-              setAnswers({});
-              setMarked(false);
-            }}
-          />
+          <TextButton label="Keep going" muted onClick={restart} />
         </Rise>
       </Screen>
     );
@@ -161,7 +192,7 @@ export function Lesson() {
         <div className="lesson__bar">
           {/* The marker says the title in full underneath; twice is noise. */}
           <span className="lesson__chapter">
-            {step.kind === 'chapter' ? '' : chapter?.title}
+            {step.kind === 'chapter' || step.kind === 'voice' ? '' : chapter?.title}
           </span>
           <span className="lesson__step">
             {Math.min(index + 1, plan.total)} / {plan.total}
@@ -196,6 +227,8 @@ export function Lesson() {
           )
         ) : step.kind === 'chapter' ? (
           <BigButton label="Begin" onClick={advance} />
+        ) : step.kind === 'voice' ? (
+          <BigButton label="Carry on" onClick={advance} />
         ) : (
           <BigButton label="Next" onClick={advance} />
         )}
@@ -266,6 +299,50 @@ function StepView({
             </div>
           ))}
         </section>
+      );
+
+    /*
+     * Where the form came from, and what reaching for it says about you.
+     *
+     * Two labelled parts rather than one block of prose, because they answer
+     * different questions and a reader skims for the one they want. The
+     * second is omitted where nothing is written: an empty heading is worse
+     * than no heading.
+     */
+    case 'background':
+      return (
+        <section className="teach">
+          {step.point.history ? (
+            <div className="origin__section">
+              <Caption>Where it comes from</Caption>
+              <p className="teach__body">{step.point.history}</p>
+            </div>
+          ) : null}
+          {step.point.culture ? (
+            <div className="origin__section">
+              <Caption>What it says about you</Caption>
+              <p className="teach__body">{step.point.culture}</p>
+            </div>
+          ) : null}
+        </section>
+      );
+
+    case 'voice':
+      return (
+        <figure className="voice">
+          <blockquote className="voice__text">{step.voice.text}</blockquote>
+          {step.voice.reading ? (
+            <span className="voice__reading">{step.voice.reading}</span>
+          ) : null}
+          <p className="voice__translation">{step.voice.translation}</p>
+          <figcaption className="voice__who">
+            {step.voice.who}
+            {/* Stacked, not inline — a separator here left a stray dot adrift
+                on its own line. */}
+            {step.voice.note ? <span className="voice__note">{step.voice.note}</span> : null}
+            <span className="voice__source">{step.voice.source}</span>
+          </figcaption>
+        </figure>
       );
 
     case 'pitfall':
@@ -480,6 +557,18 @@ function promptOf(exercise: GrammarExercise): string {
   if ('prompt' in exercise && typeof exercise.prompt === 'string') return exercise.prompt;
   if ('sentence' in exercise && typeof exercise.sentence === 'string') return exercise.sentence;
   return '';
+}
+
+/**
+ * One handful of lines per day, not per render.
+ *
+ * Seeded on the date so the quotations are stable while somebody is working —
+ * a line that changes underneath a reader because React re-ran a memo is a
+ * small thing that makes an app feel untrustworthy.
+ */
+function daySeed(): number {
+  const now = new Date();
+  return now.getFullYear() * 1000 + now.getMonth() * 40 + now.getDate();
 }
 
 function speak(text: string, languageCode: string): void {

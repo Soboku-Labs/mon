@@ -188,6 +188,8 @@ export { buildMockExam, canSitExam, markExam } from './exam';
 export type { ExamQuestion, ExamQuestionKind, ExamResult, MockExam } from './exam';
 
 /** Tones, taught: minimal pairs from the deck and what a word is actually said as. */
+export { findVoice, pickVoices, voicesFor } from './voices';
+export type { Voice } from './voices';
 export { applySandhi, findMinimalPairs, findSandhiWords, hasSandhi, toneless } from './tones';
 export type { MinimalPairGroup, SandhiChange, SandhiResult } from './tones';
 
