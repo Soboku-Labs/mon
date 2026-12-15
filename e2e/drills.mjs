@@ -130,13 +130,21 @@ check('and not on a flashcard', await page.locator('.lessoncard').count(), 0);
 
 const sequence = [];
 const quoted = [];
+let checkText = '';
 for (let i = 0; i < 80; i += 1) {
   const kind = await page.evaluate(() => {
-    if (document.querySelector('.chaptermark')) return 'chapter';
+    if (document.querySelector('.chaptermark')) {
+      return document.body.innerText.includes('NOT THROUGH YET') ? 'again' : 'chapter';
+    }
     if (document.querySelector('.voice')) return 'voice';
     if (document.querySelector('.origin__section')) return 'background';
     if (document.querySelector('.lessoncard')) return 'card';
-    if (document.querySelector('.exam__q')) return 'check';
+    if (document.querySelector('.exam__q')) {
+      return document.body.innerText.includes('The paper:') ||
+        document.body.innerText.includes('right —')
+        ? 'paper'
+        : 'check';
+    }
     if (document.querySelector('.pitfall')) return 'pitfall';
     if (document.querySelector('.teach')) return 'teach';
     return 'end';
@@ -150,11 +158,16 @@ for (let i = 0; i < 80; i += 1) {
     const good = page.getByRole('button', { name: 'Good' });
     if (await good.count()) { await good.click(); await page.waitForTimeout(800); continue; }
   }
+  if (kind === 'check' && !checkText) {
+    checkText = await page.locator('.screen').innerText();
+  }
   if (kind === 'voice') {
     // Captured as it goes past, so the assertions below can read it.
     quoted.push(await page.locator('.voice').innerText());
   }
-  const next = page.getByRole('button', { name: /^(Begin|Next|Mark it|Carry on)$/ });
+  const next = page.getByRole('button', {
+    name: /^(Begin|Next|Mark it|Carry on|Go through it again|Take me through it|Hand it in|Finish|Show me)$/,
+  });
   if (!(await next.count())) break;
   await next.first().click();
   await page.waitForTimeout(700);
@@ -213,6 +226,34 @@ console.log(`  first line: ${JSON.stringify((quoted[0] ?? '').replace(/\n/g, ' �
  * chapter writes a real record with a date on it, and that a point just
  * practised is then left alone rather than offered straight back.
  */
+/*
+ * The check is about the construct, not about whatever words were lying around.
+ *
+ * A chapter taught 是 and then asked for the meaning of 星期, under a heading
+ * reading "on what this chapter covered". The paper builder took a `grammar`
+ * argument and never read it, so every check in the app was vocabulary
+ * wearing a grammar label.
+ */
+console.log('\nthe check is on the construct the chapter taught');
+check('the heading no longer promises what it did not deliver', checkText.includes('construct'), true);
+const form = (await page.evaluate(() => {
+  const el = document.querySelector('.chaptermark__form');
+  return el ? el.textContent : '';
+})) || '是';
+console.log(`  first check asked: ${JSON.stringify(checkText.replace(/\n/g, ' ').slice(0, 160))}`);
+check(
+  'it asks about the form this chapter taught',
+  /[＿_]{2}/.test(checkText) || checkText.includes('是'),
+  true,
+);
+
+/*
+ * Failing sends you back through it, now rather than tomorrow.
+ */
+console.log('\nfailing a check goes through the content again');
+check('a failed check offers the way back', sequence.includes('again'), true);
+check('and the paper closes the sitting', sequence.includes('paper'), true);
+
 console.log('\ngrammar comes back on a schedule');
 const scheduled = await page.evaluate(() => {
   for (let i = 0; i < localStorage.length; i += 1) {

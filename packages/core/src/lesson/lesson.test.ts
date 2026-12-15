@@ -5,7 +5,9 @@ import {
   chapterAt,
   lessonProgress,
   markChapter,
+  markPaper,
   nextLessonChapter,
+  remediate,
   stepsForChapter,
   type LessonStep,
 } from './index';
@@ -411,7 +413,7 @@ describe('marking a chapter', () => {
     expect(result.passed).toBe(false);
   });
 
-  it('marks the check alongside the drills', () => {
+  it('marks the check, which supersedes the drills', () => {
     const withCheck: LessonStep[] = [
       ...steps(),
       {
@@ -431,9 +433,14 @@ describe('marking a chapter', () => {
         ],
       },
     ];
+    /*
+     * The drills are practice and may be retried until they turn green, so
+     * they are not the measurement where a check exists. See "what a chapter
+     * is actually marked on" below.
+     */
     const result = markChapter(withCheck, { d1: 'は', d2: 'は', q1: 'a' });
-    expect(result.gradeable).toBe(3);
-    expect(result.correct).toBe(3);
+    expect(result.gradeable).toBe(1);
+    expect(result.correct).toBe(1);
   });
 
   it('passes at the mark the papers themselves use', () => {
@@ -520,5 +527,243 @@ describe('each chapter’s check is its own', () => {
     )[0]!;
     expect(markChapter(second, { [firstId]: '0:c' }).correct).toBe(0);
     expect(markChapter(second, { [id]: '0:c' }).correct).toBe(1);
+  });
+});
+
+describe('the paper that closes the sitting', () => {
+  const points = [POINT, { ...POINT, id: 'ja-ga' }];
+  const paper = (): ExamQuestion[] => [
+    {
+      id: 'grammar:0',
+      sectionId: 'grammar',
+      kind: 'gap',
+      prompt: '＿＿ marks it',
+      options: [
+        { id: 'a', label: 'は', correct: true },
+        { id: 'b', label: 'が', correct: false },
+      ],
+      scored: true,
+    },
+  ];
+
+  const built = () =>
+    buildSession({
+      points,
+      status: () => 'fresh',
+      questions: [],
+      maxChapters: 2,
+      paperFor: paper,
+    });
+
+  it('comes last, after the chapters and the closing line', () => {
+    const marks = kinds(built().steps);
+    expect(marks[marks.length - 1]).toBe('paper');
+  });
+
+  it('covers everything the sitting taught', () => {
+    const plan = built();
+    const step = plan.steps.find((s) => s.kind === 'paper');
+    expect(step?.kind === 'paper' && step.points.map((p) => p.id)).toEqual(['ja-wa', 'ja-ga']);
+  });
+
+  it('is not folded into the last chapter when that chapter is marked', () => {
+    /*
+     * The paper sits after the last chapter's steps, so a slice running to
+     * the end of the plan marked that chapter on questions about all of them.
+     */
+    const plan = built();
+    expect(kinds(stepsForChapter(plan, 1))).not.toContain('paper');
+  });
+
+  it('is left out where there is nothing to ask', () => {
+    const plan = buildSession({ points, status: () => 'fresh', questions: [], maxChapters: 2 });
+    expect(kinds(plan.steps)).not.toContain('paper');
+  });
+
+  it('is not counted as a marker, because sitting it is work', () => {
+    const plan = built();
+    expect(plan.total).toBe(plan.steps.filter((s) => !['chapter', 'voice'].includes(s.kind)).length);
+  });
+});
+
+describe('going through it again after a fail', () => {
+  const check = (label: string): ExamQuestion[] => [
+    {
+      id: `${label}:0`,
+      sectionId: 'grammar',
+      kind: 'gap',
+      prompt: `＿＿ ${label}`,
+      options: [
+        { id: 'a', label: 'は', correct: true },
+        { id: 'b', label: 'が', correct: false },
+      ],
+      scored: true,
+    },
+  ];
+
+  const built = () =>
+    buildSession({
+      points: [POINT, { ...POINT, id: 'ja-ga' }],
+      status: () => 'fresh',
+      questions: [],
+      maxChapters: 2,
+      checkFor: () => check('first'),
+    });
+
+  it('puts the teaching back, right after the check that failed', () => {
+    const plan = remediate(built(), 0, { check: check('second'), share: 0.2 });
+    const marks = kinds(plan.steps);
+    const firstCheck = marks.indexOf('check');
+    expect(marks[firstCheck + 1]).toBe('again');
+    expect(marks.slice(firstCheck).includes('teach')).toBe(true);
+  });
+
+  it('asks again from a different paper, not the same one', () => {
+    // Otherwise passing means remembering which option was green.
+    const plan = remediate(built(), 0, { check: check('second') });
+    const asked = stepsForChapter(plan, 0).flatMap((step) =>
+      step.kind === 'check' ? step.questions.map((q) => q.prompt) : [],
+    );
+    expect(asked).toHaveLength(2);
+    expect(new Set(asked).size).toBe(2);
+  });
+
+  it('does not disturb the chapters after it', () => {
+    const before = built();
+    const after = remediate(before, 0, { check: check('second') });
+    expect(after.chapters.map((p) => p.id)).toEqual(before.chapters.map((p) => p.id));
+    expect(kinds(stepsForChapter(after, 1))).toEqual(kinds(stepsForChapter(before, 1)));
+  });
+
+  it('counts the repeat as work, but not its heading', () => {
+    const before = built();
+    const after = remediate(before, 0, { check: check('second') });
+    // teach + examples + pitfall + check added; the 'again' heading is not work.
+    expect(after.total).toBeGreaterThan(before.total);
+    expect(after.total).toBe(after.steps.filter((s) => !['chapter', 'voice', 'again'].includes(s.kind)).length);
+  });
+
+  it('does nothing for a chapter that never had a check', () => {
+    const plan = buildSession({
+      points: [POINT],
+      status: () => 'fresh',
+      questions: [],
+      maxChapters: 1,
+    });
+    expect(remediate(plan, 0, { check: check('second') })).toEqual(plan);
+  });
+
+  it('does nothing for a chapter that is not in the sitting', () => {
+    const plan = built();
+    expect(remediate(plan, 7, { check: check('second') })).toEqual(plan);
+  });
+});
+
+describe('what the closing paper decides', () => {
+  const wa = POINT;
+  const ga = { ...POINT, id: 'ja-ga', form: 'が', title: 'が marks the subject' };
+
+  const q = (id: string, pointId: string, right: string): ExamQuestion => ({
+    id,
+    sectionId: 'grammar',
+    kind: 'gap',
+    prompt: `＿＿ ${id}`,
+    pointId,
+    options: [
+      { id: 'a', label: 'は', correct: right === 'a' },
+      { id: 'b', label: 'が', correct: right === 'b' },
+      { id: 'c', label: 'を', correct: right === 'c' },
+    ],
+    scored: true,
+  });
+
+  const questions = [
+    q('g0', 'ja-wa', 'a'),
+    q('g1', 'ja-wa', 'a'),
+    q('g2', 'ja-ga', 'b'),
+    q('g3', 'ja-ga', 'b'),
+  ];
+
+  it('reports each construct on its own', () => {
+    const marks = markPaper(questions, { g0: 'a', g1: 'a', g2: 'b', g3: 'c' }, [wa, ga]);
+    expect(marks.map((each) => each.point.id)).toEqual(['ja-wa', 'ja-ga']);
+    expect(marks[0]!.result.passed).toBe(true);
+    expect(marks[1]!.result.correct).toBe(1);
+    expect(marks[1]!.result.passed).toBe(false);
+  });
+
+  it('counts unanswered against the construct, as the paper does', () => {
+    const marks = markPaper(questions, { g0: 'a', g1: 'a' }, [wa, ga]);
+    expect(marks[1]!.result.correct).toBe(0);
+    expect(marks[1]!.result.passed).toBe(false);
+  });
+
+  it('says nothing about a point the paper never asked about', () => {
+    /*
+     * Silence, not a zero. A point the paper did not examine has not been
+     * failed by it, and recording one would send a construct back down the
+     * ladder for a question it was never asked.
+     */
+    const other = { ...POINT, id: 'ja-wo' };
+    const marks = markPaper(questions, {}, [wa, ga, other]);
+    expect(marks.map((each) => each.point.id)).not.toContain('ja-wo');
+  });
+
+  it('passes at the same mark the chapters do', () => {
+    const three = [q('a0', 'ja-wa', 'a'), q('a1', 'ja-wa', 'a'), q('a2', 'ja-wa', 'a')];
+    expect(markPaper(three, { a0: 'a', a1: 'a' }, [wa])[0]!.result.passed).toBe(true);
+    expect(markPaper(three, { a0: 'a' }, [wa])[0]!.result.passed).toBe(false);
+  });
+});
+
+describe('what a chapter is actually marked on', () => {
+  const blank = (id: string): GrammarExercise => ({
+    id,
+    pointId: 'ja-wa',
+    kind: 'blank',
+    sentence: `＿＿ ${id}`,
+    answer: 'は',
+    options: ['は', 'が', 'を'],
+    gloss: 'a sentence',
+  });
+
+  const question = (id: string): ExamQuestion => ({
+    id,
+    sectionId: 'grammar',
+    kind: 'gap',
+    prompt: `＿＿ ${id}`,
+    options: [
+      { id: 'a', label: 'は', correct: true },
+      { id: 'b', label: 'が', correct: false },
+    ],
+    scored: true,
+  });
+
+  it('ignores the drills when there is a check', () => {
+    /*
+     * A drill says at once whether you were right and nothing stops you
+     * trying the next option until one turns green. A question you may retry
+     * until it is correct measures persistence, not knowledge — and a robot
+     * walking the flow passed three chapters this way without reading a word.
+     */
+    const steps: LessonStep[] = [
+      { kind: 'drill', exercise: blank('d1') },
+      { kind: 'drill', exercise: blank('d2') },
+      { kind: 'check', questions: [question('q1'), question('q2')] },
+    ];
+    const result = markChapter(steps, { d1: 'は', d2: 'は', q1: 'b', q2: 'b' });
+    expect(result.gradeable).toBe(2);
+    expect(result.correct).toBe(0);
+    expect(result.passed).toBe(false);
+  });
+
+  it('falls back to the drills where no check could be built', () => {
+    // Something is better than passing every chapter by default.
+    const steps: LessonStep[] = [
+      { kind: 'drill', exercise: blank('d1') },
+      { kind: 'drill', exercise: blank('d2') },
+    ];
+    expect(markChapter(steps, { d1: 'は', d2: 'は' }).passed).toBe(true);
+    expect(markChapter(steps, { d1: 'が', d2: 'が' }).passed).toBe(false);
   });
 });

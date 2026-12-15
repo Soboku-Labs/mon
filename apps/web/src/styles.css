@@ -2822,3 +2822,19 @@ a { color: var(--accent); }
 @media (max-width: 520px) {
   .voice__text { font-size: 24px; }
 }
+
+/*
+ * A matching drill, which is now actually a drill.
+ *
+ * It used to print each sentence beside its translation — nothing to answer,
+ * nothing to get wrong. The sentence sits above its candidate glosses so the
+ * pairing is made rather than read.
+ */
+.match {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding: var(--space-md) 0;
+}
+.match + .match { border-top: 1px solid var(--line); }
+.match .exam__options { gap: var(--space-xs); }

@@ -187,7 +187,9 @@ export {
   CHAPTER_PASS,
   lessonProgress,
   markChapter,
+  markPaper,
   nextLessonChapter,
+  remediate,
   stepsForChapter,
 } from './lesson';
 export type {
@@ -203,6 +205,8 @@ export type {
 
 /** A mock paper in the exam's published shape — never a reproduction of a real one. */
 export { buildMockExam, canSitExam, markExam } from './exam';
+export { buildConstructQuestions } from './exam/constructs';
+export type { BuildConstructOptions } from './exam/constructs';
 export type { ExamQuestion, ExamQuestionKind, ExamResult, MockExam } from './exam';
 
 /** Tones, taught: minimal pairs from the deck and what a word is actually said as. */
