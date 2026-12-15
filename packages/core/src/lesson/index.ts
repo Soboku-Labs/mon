@@ -41,7 +41,7 @@ import type { Voice } from '../voices';
 
 export type LessonStep =
   /** A chapter opening, so the flow has visible structure rather than just length. */
-  | { kind: 'chapter'; point: GrammarPoint; index: number; total: number }
+  | { kind: 'chapter'; point: GrammarPoint; index: number; total: number; mode: ChapterMode }
   /** The pattern and what it does. */
   | { kind: 'teach'; point: GrammarPoint }
   /** The point in use, as sentences. */
@@ -62,13 +62,33 @@ export type LessonStep =
 export interface LessonChapter {
   /** The grammar point this chapter is about. */
   point: GrammarPoint;
+  mode: ChapterMode;
   steps: LessonStep[];
   /** Steps that are not the final check, for a progress bar that ends at it. */
   taught: number;
 }
 
+/**
+ * Whether this is the first time through a point or practice on an old one.
+ *
+ * The distinction is the whole reason grammar is scheduled: a rule read once
+ * is not learned, and the sitting that brings it back should not be the same
+ * sitting that introduced it.
+ */
+export type ChapterMode = 'first' | 'review';
+
+/**
+ * What the scheduler knows about a point when the session is planned.
+ *
+ * `fresh` has never been read; `due` was read and is ready to come back;
+ * `resting` was practised recently enough to leave alone.
+ */
+export type ChapterStatus = 'fresh' | 'due' | 'resting';
+
 export interface BuildLessonOptions {
   point: GrammarPoint;
+  /** First time through, or practice. Changes the order, not the content. */
+  mode?: ChapterMode;
   /** Other points in the language, for plausible distractors in the drills. */
   pool?: GrammarPoint[];
   /** Cards due now, already built into questions. Taken in the order given. */
@@ -85,7 +105,7 @@ const DEFAULT_MAX_CARDS = 6;
 const CARDS_PER_BREAK = 2;
 
 export function buildLesson(options: BuildLessonOptions): LessonChapter {
-  const { point, pool = [], questions, check = [] } = options;
+  const { point, pool = [], questions, check = [], mode = 'first' } = options;
   const maxCards = options.maxCards ?? DEFAULT_MAX_CARDS;
   const shuffled = shuffleWith(options.seed ?? 1);
 
@@ -100,27 +120,47 @@ export function buildLesson(options: BuildLessonOptions): LessonChapter {
    * The pitfall comes last of the three, once the pattern is familiar enough
    * for the exception to mean something.
    */
-  const beats: LessonStep[] = [
-    { kind: 'teach', point },
-    { kind: 'examples', point },
-    /*
-     * The background sits here, between seeing the pattern and being asked to
-     * use it — late enough that 是 means something, early enough that the
-     * drills land on a form somebody has a reason for rather than a rule they
-     * have been handed. Omitted where there is nothing written, which is every
-     * generated point: an empty "Where this comes from" is worse than none.
-     */
-    ...(point.history || point.culture ? [{ kind: 'background' as const, point }] : []),
-    ...exercises.map((exercise): LessonStep => ({ kind: 'drill', exercise })),
-    // Only where there is one to show.
-    ...(point.pitfall ? [{ kind: 'pitfall' as const, point }] : []),
-  ];
+  const drills = exercises.map((exercise): LessonStep => ({ kind: 'drill', exercise }));
+  // Only where there is one to show.
+  const pitfall = point.pitfall ? [{ kind: 'pitfall' as const, point }] : [];
+
+  /*
+   * The background sits between seeing the pattern and being asked to use it
+   * — late enough that 是 means something, early enough that the drills land
+   * on a form somebody has a reason for rather than a rule they have been
+   * handed. Omitted where there is nothing written, which is every generated
+   * point: an empty "Where this comes from" is worse than none.
+   */
+  const background = point.history || point.culture ? [{ kind: 'background' as const, point }] : [];
+
+  /*
+   * A review turns the chapter around: drills first, explanation after.
+   *
+   * Re-reading something you read a fortnight ago feels like learning and is
+   * mostly recognition — the page is familiar, so nothing is tested. Being
+   * asked to use the form first and *then* shown why is the testing effect,
+   * and it is also the honest order: the point of bringing a rule back is to
+   * find out whether it stuck, which re-reading it first destroys.
+   *
+   * The background note does not come back at all. It was read once, it has
+   * not changed, and a session that reprints it is padding.
+   */
+  const beats: LessonStep[] =
+    mode === 'review'
+      ? [...drills, { kind: 'teach', point }, { kind: 'examples', point }, ...pitfall]
+      : [
+          { kind: 'teach', point },
+          { kind: 'examples', point },
+          ...background,
+          ...drills,
+          ...pitfall,
+        ];
 
   const steps = interleave(beats, cards, shuffled);
 
   if (check.length > 0) steps.push({ kind: 'check', questions: check });
 
-  return { point, steps, taught: steps.filter((step) => step.kind !== 'check').length };
+  return { point, mode, steps, taught: steps.filter((step) => step.kind !== 'check').length };
 }
 
 /**
@@ -215,6 +255,8 @@ export function lessonProgress(chapter: LessonChapter, index: number): number {
 export interface SessionPlan {
   steps: LessonStep[];
   chapters: GrammarPoint[];
+  /** What each chapter is, in the same order — a first read or practice. */
+  modes: ChapterMode[];
   /** Steps that are not a chapter marker, for a bar that measures work. */
   total: number;
 }
@@ -222,7 +264,15 @@ export interface SessionPlan {
 export interface BuildSessionOptions {
   /** Candidate points, in syllabus order. */
   points: GrammarPoint[];
-  learned: (id: string) => boolean;
+  /**
+   * What the scheduler says about each point.
+   *
+   * A predicate asking "is this learned?" was the old shape, and it could not
+   * express the only question that matters once grammar is scheduled: this
+   * was read, is it ready to come back? A point read this morning and a point
+   * read in March both answered `true`.
+   */
+  status: (id: string) => ChapterStatus;
   /** Every card due now. Spread across the chapters rather than banked. */
   questions: Question[];
   /** Builds the check for a chapter, or returns nothing where it cannot. */
@@ -256,17 +306,33 @@ export function buildSession(options: BuildSessionOptions): SessionPlan {
   const cardsPerChapter = options.cardsPerChapter ?? DEFAULT_MAX_CARDS;
 
   /*
-   * Unpractised chapters first, then the rest in order.
+   * What is due comes first, because it is the part that is decaying.
    *
-   * A learner who has been through everything should still get a session
-   * rather than an empty screen, and the oldest material is the right thing
-   * to come back to — but new material comes first while there is any.
+   * But never the whole sitting. A session that is three reviews teaches
+   * nothing new, and a learner working through a syllabus with a backlog
+   * would never reach the next point — so while there is anything unread, one
+   * slot is kept for it. The backlog is not lost by this; it is waiting at
+   * the top of the next sitting, and sittings repeat.
+   *
+   * Resting points are the last resort, so somebody who has practised
+   * everything and owes nothing still gets a session rather than an empty
+   * screen. The oldest material is the right thing to come back to.
    */
-  const fresh = options.points.filter((point) => !options.learned(point.id));
-  const seen = options.points.filter((point) => options.learned(point.id));
-  const chapters = [...fresh, ...seen].slice(0, maxChapters);
+  const by = (want: ChapterStatus) =>
+    options.points.filter((point) => options.status(point.id) === want);
 
-  if (chapters.length === 0) return { steps: [], chapters: [], total: 0 };
+  const fresh = by('fresh');
+  const due = by('due');
+  const resting = by('resting');
+
+  const dueRoom = fresh.length > 0 ? Math.max(1, maxChapters - 1) : maxChapters;
+  const chosen = [...due.slice(0, dueRoom), ...fresh];
+  const chapters = [...chosen, ...resting].slice(0, maxChapters);
+
+  if (chapters.length === 0) return { steps: [], chapters: [], modes: [], total: 0 };
+
+  const modeFor = (point: GrammarPoint): ChapterMode =>
+    options.status(point.id) === 'fresh' ? 'first' : 'review';
 
   const steps: LessonStep[] = [];
   const queue = [...options.questions];
@@ -278,13 +344,20 @@ export function buildSession(options: BuildSessionOptions): SessionPlan {
     // queue waiting behind it.
     const share = queue.splice(0, cardsPerChapter);
 
-    steps.push({ kind: 'chapter', point, index: index + 1, total: chapters.length });
+    steps.push({
+      kind: 'chapter',
+      point,
+      index: index + 1,
+      total: chapters.length,
+      mode: modeFor(point),
+    });
     steps.push(
       ...buildLesson({
         point,
+        mode: modeFor(point),
         pool: options.points,
         questions: share,
-        check: options.checkFor?.(point, index) ?? [],
+        check: scopeCheck(options.checkFor?.(point, index) ?? [], index),
         seed: (options.seed ?? 1) + index,
       }).steps,
     );
@@ -304,12 +377,27 @@ export function buildSession(options: BuildSessionOptions): SessionPlan {
   return {
     steps,
     chapters,
+    modes: chapters.map(modeFor),
     /*
      * Markers and quotations are not work. Counting them would make the bar
      * claim progress for a screen nobody did anything on.
      */
     total: steps.filter((step) => step.kind !== 'chapter' && step.kind !== 'voice').length,
   };
+}
+
+/**
+ * Make each chapter's check answerable on its own.
+ *
+ * A mock exam numbers its questions by section and position, so every chapter
+ * in a sitting built one with the same ids — `listening:0` three times over.
+ * A screen holding answers by question id then carried the first chapter's
+ * choices into the second, showing them already answered, and anything
+ * marking the second was marking the first. Scoping the id to the chapter is
+ * the whole fix; the questions themselves are untouched.
+ */
+function scopeCheck(questions: ExamQuestion[], chapter: number): ExamQuestion[] {
+  return questions.map((question) => ({ ...question, id: `c${chapter}:${question.id}` }));
 }
 
 /** The chapter a step belongs to, for a heading that follows the flow. */
@@ -319,4 +407,77 @@ export function chapterAt(plan: SessionPlan, index: number): GrammarPoint | unde
     if (step?.kind === 'chapter') return step.point;
   }
   return plan.chapters[0];
+}
+
+
+// ------------------------------------------------------------------- marking
+
+/**
+ * The pass mark, as a share of what could be graded.
+ *
+ * 0.6 because that is the mark the papers themselves use — HSK passes at
+ * 180 of 300, JLPT and TOPIK sit in the same place. Inventing a number here
+ * when the exam being studied for publishes one would be inventing a standard
+ * for a learner who already has one.
+ */
+export const CHAPTER_PASS = 0.6;
+
+export interface ChapterResult {
+  /** Questions in this chapter that have a right answer. */
+  gradeable: number;
+  correct: number;
+  /** Share right, 0-1. One where nothing could be graded. */
+  share: number;
+  /** Whether this sitting moves the point up the ladder. */
+  passed: boolean;
+}
+
+/**
+ * Mark one chapter from what the learner actually answered.
+ *
+ * Only the blanks and the check count. A matching exercise displays pairs and
+ * never asks for an answer, and a recall prompt is read rather than answered —
+ * grading those would be grading whether somebody pressed Next.
+ *
+ * Unanswered counts as wrong, which is the same rule the mock paper uses and
+ * the same rule the real one does. Otherwise skipping the hard half of a
+ * chapter would be the fastest way to climb the ladder.
+ *
+ * Where there was nothing to grade at all — a small deck, no check, no blanks
+ * — the sitting passes. The alternative is a point that can never advance
+ * through no fault of the learner, and the first rung is one day, so being
+ * wrong about this is cheap.
+ */
+export function markChapter(
+  steps: LessonStep[],
+  answers: Record<string, string>,
+): ChapterResult {
+  let gradeable = 0;
+  let correct = 0;
+
+  for (const step of steps) {
+    if (step.kind === 'drill' && step.exercise.kind === 'blank') {
+      gradeable += 1;
+      if (answers[step.exercise.id] === step.exercise.answer) correct += 1;
+    }
+    if (step.kind === 'check') {
+      for (const question of step.questions) {
+        gradeable += 1;
+        const right = question.options.find((option) => option.correct);
+        if (right && answers[question.id] === right.id) correct += 1;
+      }
+    }
+  }
+
+  const share = gradeable === 0 ? 1 : correct / gradeable;
+  return { gradeable, correct, share, passed: share >= CHAPTER_PASS };
+}
+
+/** The steps belonging to one chapter of a session, for marking it. */
+export function stepsForChapter(plan: SessionPlan, index: number): LessonStep[] {
+  const starts = plan.steps.flatMap((step, at) => (step.kind === 'chapter' ? [at] : []));
+  const from = starts[index];
+  if (from === undefined) return [];
+  const to = starts[index + 1] ?? plan.steps.length;
+  return plan.steps.slice(from, to);
 }

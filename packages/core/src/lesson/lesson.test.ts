@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { buildLesson, buildSession, chapterAt, lessonProgress, nextLessonChapter } from './index';
+import {
+  buildLesson,
+  buildSession,
+  chapterAt,
+  lessonProgress,
+  markChapter,
+  nextLessonChapter,
+  stepsForChapter,
+  type LessonStep,
+} from './index';
+import type { GrammarExercise } from '../grammar/exercises';
+import type { ExamQuestion } from '../exam';
 import type { GrammarPoint } from '../grammar';
 import type { Question } from '../answer';
 
@@ -150,20 +161,20 @@ describe('a session, which a chapter starts rather than is', () => {
      * decides what to do next at the moment they have least reason to, and
      * the usual answer to a question like that is to close the tab.
      */
-    const plan = buildSession({ points, learned: () => false, questions });
+    const plan = buildSession({ points, status: () => 'fresh', questions });
     expect(plan.chapters).toHaveLength(3);
     expect(kinds(plan.steps).filter((kind) => kind === 'chapter')).toHaveLength(3);
   });
 
   it('opens on a chapter marker, then teaches', () => {
-    const plan = buildSession({ points, learned: () => false, questions });
+    const plan = buildSession({ points, status: () => 'fresh', questions });
     expect(plan.steps[0]!.kind).toBe('chapter');
     expect(plan.steps[1]!.kind).toBe('teach');
   });
 
   it('spreads the cards across the chapters rather than banking them', () => {
     // The cards belong to the work, not to a queue waiting behind it.
-    const plan = buildSession({ points, learned: () => false, questions, cardsPerChapter: 3 });
+    const plan = buildSession({ points, status: () => 'fresh', questions, cardsPerChapter: 3 });
     const marks = kinds(plan.steps);
     const chapterStarts = marks.flatMap((kind, i) => (kind === 'chapter' ? [i] : []));
     const inFirst = marks.slice(chapterStarts[0], chapterStarts[1]).filter((k) => k === 'card');
@@ -175,7 +186,7 @@ describe('a session, which a chapter starts rather than is', () => {
   it('takes unpractised chapters before ones already seen', () => {
     const plan = buildSession({
       points,
-      learned: (id) => id === 'ja-wa',
+      status: (id) => (id === 'ja-wa' ? 'resting' : 'fresh'),
       questions: [],
       maxChapters: 2,
     });
@@ -184,22 +195,22 @@ describe('a session, which a chapter starts rather than is', () => {
 
   it('still gives a session to somebody who has been through everything', () => {
     // "Nothing left" is a worse answer than the oldest material again.
-    const plan = buildSession({ points, learned: () => true, questions: [], maxChapters: 2 });
+    const plan = buildSession({ points, status: () => 'resting', questions: [], maxChapters: 2 });
     expect(plan.chapters).toHaveLength(2);
   });
 
   it('ends rather than running forever', () => {
-    const plan = buildSession({ points, learned: () => false, questions, maxChapters: 2 });
+    const plan = buildSession({ points, status: () => 'fresh', questions, maxChapters: 2 });
     expect(plan.chapters).toHaveLength(2);
   });
 
   it('is empty where the language has no grammar at all', () => {
-    const plan = buildSession({ points: [], learned: () => false, questions });
+    const plan = buildSession({ points: [], status: () => 'fresh', questions });
     expect(plan.steps).toEqual([]);
   });
 
   it('knows which chapter any step belongs to', () => {
-    const plan = buildSession({ points, learned: () => false, questions: [] });
+    const plan = buildSession({ points, status: () => 'fresh', questions: [] });
     expect(chapterAt(plan, 0)!.id).toBe('ja-wa');
     const second = kinds(plan.steps).indexOf('chapter', 1);
     expect(chapterAt(plan, second)!.id).toBe('ja-ga');
@@ -207,7 +218,7 @@ describe('a session, which a chapter starts rather than is', () => {
   });
 
   it('does not count chapter markers as work', () => {
-    const plan = buildSession({ points, learned: () => false, questions: [] });
+    const plan = buildSession({ points, status: () => 'fresh', questions: [] });
     expect(plan.total).toBe(plan.steps.length - plan.chapters.length);
   });
 });
@@ -246,7 +257,7 @@ describe('the background, and a line to close on', () => {
     }));
     const plan = buildSession({
       points: [POINT, { ...POINT, id: 'ja-ga' }, { ...POINT, id: 'ja-wo' }],
-      learned: () => false,
+      status: () => 'fresh',
       questions: [],
       voices,
     });
@@ -261,7 +272,7 @@ describe('the background, and a line to close on', () => {
     ];
     const plan = buildSession({
       points: [POINT, { ...POINT, id: 'ja-ga' }],
-      learned: () => false,
+      status: () => 'fresh',
       questions: [],
       voices,
       maxChapters: 2,
@@ -272,7 +283,7 @@ describe('the background, and a line to close on', () => {
   });
 
   it('runs the session without any lines at all', () => {
-    const plan = buildSession({ points: [POINT], learned: () => false, questions: [] });
+    const plan = buildSession({ points: [POINT], status: () => 'fresh', questions: [] });
     expect(kinds(plan.steps)).not.toContain('voice');
     expect(plan.steps.length).toBeGreaterThan(0);
   });
@@ -281,7 +292,233 @@ describe('the background, and a line to close on', () => {
     const voices = [
       { id: 'a', languageCode: 'ja' as const, text: 'a', translation: 'a line', who: 'x', source: 'y' },
     ];
-    const plan = buildSession({ points: [POINT], learned: () => false, questions: [], voices });
+    const plan = buildSession({ points: [POINT], status: () => 'fresh', questions: [], voices });
     expect(plan.total).toBe(plan.steps.length - 2); // the marker and the line
+  });
+});
+
+describe('scheduling: what comes back, and when', () => {
+  const points = [POINT, { ...POINT, id: 'ja-ga' }, { ...POINT, id: 'ja-wo' }];
+
+  it('brings back what is due before teaching anything new', () => {
+    const plan = buildSession({
+      points,
+      status: (id) => (id === 'ja-wo' ? 'due' : 'fresh'),
+      questions: [],
+      maxChapters: 2,
+    });
+    expect(plan.chapters[0]!.id).toBe('ja-wo');
+  });
+
+  it('still teaches one new point when the backlog could fill the sitting', () => {
+    /*
+     * Three due and three unread. A sitting that is nothing but reviews
+     * teaches nothing, and a learner working through a syllabus would never
+     * reach the next point.
+     */
+    const all = [...points, { ...POINT, id: 'ja-ni' }, { ...POINT, id: 'ja-de' }];
+    const plan = buildSession({
+      points: all,
+      status: (id) => (['ja-wa', 'ja-ga', 'ja-wo'].includes(id) ? 'due' : 'fresh'),
+      questions: [],
+      maxChapters: 3,
+    });
+    expect(plan.modes).toEqual(['review', 'review', 'first']);
+  });
+
+  it('gives the whole sitting to the backlog when there is nothing new left', () => {
+    const plan = buildSession({ points, status: () => 'due', questions: [], maxChapters: 3 });
+    expect(plan.modes).toEqual(['review', 'review', 'review']);
+  });
+
+  it('falls back to resting points so a cleared queue is not an empty screen', () => {
+    const plan = buildSession({ points, status: () => 'resting', questions: [], maxChapters: 2 });
+    expect(plan.chapters).toHaveLength(2);
+    expect(plan.modes).toEqual(['review', 'review']);
+  });
+
+  it('leaves resting points alone while anything is due or unread', () => {
+    const plan = buildSession({
+      points,
+      status: (id) => (id === 'ja-wa' ? 'resting' : 'fresh'),
+      questions: [],
+      maxChapters: 2,
+    });
+    expect(plan.chapters.map((p) => p.id)).toEqual(['ja-ga', 'ja-wo']);
+  });
+
+  describe('a review is recall first, not a second reading', () => {
+    it('drills before it explains', () => {
+      const marks = kinds(buildLesson({ point: POINT, mode: 'review', questions: [] }).steps);
+      expect(marks.indexOf('drill')).toBeLessThan(marks.indexOf('teach'));
+    });
+
+    it('explains before it drills the first time through', () => {
+      const marks = kinds(buildLesson({ point: POINT, mode: 'first', questions: [] }).steps);
+      expect(marks.indexOf('teach')).toBeLessThan(marks.indexOf('drill'));
+    });
+
+    it('does not reprint the background note', () => {
+      const withNotes = { ...POINT, history: 'A sound change that the spelling never caught up with.' };
+      expect(kinds(buildLesson({ point: withNotes, mode: 'review', questions: [] }).steps))
+        .not.toContain('background');
+      expect(kinds(buildLesson({ point: withNotes, mode: 'first', questions: [] }).steps))
+        .toContain('background');
+    });
+
+    it('still teaches, rather than being a bare quiz', () => {
+      const marks = kinds(buildLesson({ point: POINT, mode: 'review', questions: [] }).steps);
+      expect(marks).toContain('teach');
+      expect(marks).toContain('examples');
+    });
+  });
+});
+
+describe('marking a chapter', () => {
+  const blank = (id: string): GrammarExercise => ({
+    id,
+    pointId: 'ja-wa',
+    kind: 'blank',
+    sentence: `___ ${id}`,
+    answer: 'は',
+    options: ['は', 'が', 'を', 'に'],
+    gloss: 'a sentence',
+  });
+
+  const steps = (): LessonStep[] => [
+    { kind: 'teach', point: POINT },
+    { kind: 'drill', exercise: blank('d1') },
+    { kind: 'drill', exercise: blank('d2') },
+    {
+      kind: 'drill',
+      exercise: { id: 'm1', pointId: 'ja-wa', kind: 'match', pairs: [] },
+    },
+  ];
+
+  it('counts the blanks and ignores what has no right answer', () => {
+    // A matching exercise displays pairs and never asks for an answer.
+    const result = markChapter(steps(), { d1: 'は', d2: 'は' });
+    expect(result.gradeable).toBe(2);
+    expect(result.correct).toBe(2);
+    expect(result.passed).toBe(true);
+  });
+
+  it('counts unanswered as wrong', () => {
+    // Otherwise skipping the hard half is the fastest way up the ladder.
+    const result = markChapter(steps(), { d1: 'は' });
+    expect(result.correct).toBe(1);
+    expect(result.share).toBe(0.5);
+    expect(result.passed).toBe(false);
+  });
+
+  it('marks the check alongside the drills', () => {
+    const withCheck: LessonStep[] = [
+      ...steps(),
+      {
+        kind: 'check',
+        questions: [
+          {
+            id: 'q1',
+            sectionId: 'reading',
+            kind: 'meaning',
+            prompt: 'which one',
+            options: [
+              { id: 'a', label: 'a', correct: true },
+              { id: 'b', label: 'b', correct: false },
+            ],
+            scored: true,
+          },
+        ],
+      },
+    ];
+    const result = markChapter(withCheck, { d1: 'は', d2: 'は', q1: 'a' });
+    expect(result.gradeable).toBe(3);
+    expect(result.correct).toBe(3);
+  });
+
+  it('passes at the mark the papers themselves use', () => {
+    const three: LessonStep[] = [
+      { kind: 'drill', exercise: blank('d1') },
+      { kind: 'drill', exercise: blank('d2') },
+      { kind: 'drill', exercise: blank('d3') },
+    ];
+    expect(markChapter(three, { d1: 'は', d2: 'は' }).passed).toBe(true); // 2/3
+    expect(markChapter(three, { d1: 'は' }).passed).toBe(false); // 1/3
+  });
+
+  it('passes a chapter that had nothing to grade', () => {
+    /*
+     * A small deck with no check and no blanks. The alternative is a point
+     * that can never advance through no fault of the learner.
+     */
+    const result = markChapter([{ kind: 'teach', point: POINT }], {});
+    expect(result.gradeable).toBe(0);
+    expect(result.passed).toBe(true);
+  });
+
+  it('cuts a session into the steps belonging to each chapter', () => {
+    const plan = buildSession({
+      points: [POINT, { ...POINT, id: 'ja-ga' }],
+      status: () => 'fresh',
+      questions: [],
+      maxChapters: 2,
+    });
+    const first = stepsForChapter(plan, 0);
+    expect(first[0]!.kind).toBe('chapter');
+    expect(first.filter((step) => step.kind === 'chapter')).toHaveLength(1);
+    expect(stepsForChapter(plan, 0).length + stepsForChapter(plan, 1).length).toBe(
+      plan.steps.length,
+    );
+    expect(stepsForChapter(plan, 5)).toEqual([]);
+  });
+});
+
+describe('each chapter’s check is its own', () => {
+  const check = (): ExamQuestion[] => [
+    {
+      id: 'listening:0',
+      sectionId: 'listening',
+      kind: 'listening',
+      prompt: 'a word',
+      options: [
+        { id: '0:c', label: 'right', correct: true },
+        { id: '0:0', label: 'wrong', correct: false },
+      ],
+      scored: true,
+    },
+  ];
+
+  const plan = () =>
+    buildSession({
+      points: [POINT, { ...POINT, id: 'ja-ga' }],
+      status: () => 'fresh',
+      questions: [],
+      maxChapters: 2,
+      checkFor: check,
+    });
+
+  it('does not number two chapters’ questions the same', () => {
+    /*
+     * A mock exam numbers by section and position, so every chapter built one
+     * with the same ids. A screen holding answers by question id carried the
+     * first chapter's choices into the second and showed it already answered.
+     */
+    const ids = plan().steps.flatMap((step) =>
+      step.kind === 'check' ? step.questions.map((q) => q.id) : [],
+    );
+    expect(ids).toHaveLength(2);
+    expect(new Set(ids).size).toBe(2);
+  });
+
+  it('marks the second chapter on its own answers', () => {
+    const built = plan();
+    const second = stepsForChapter(built, 1);
+    const id = second.flatMap((s) => (s.kind === 'check' ? s.questions.map((q) => q.id) : []))[0]!;
+    // Answering the first chapter must leave the second ungraded, not passed.
+    const firstId = stepsForChapter(built, 0).flatMap((s) =>
+      s.kind === 'check' ? s.questions.map((q) => q.id) : [],
+    )[0]!;
+    expect(markChapter(second, { [firstId]: '0:c' }).correct).toBe(0);
+    expect(markChapter(second, { [id]: '0:c' }).correct).toBe(1);
   });
 });

@@ -14,6 +14,9 @@ import { makeEntry } from './data/helpers';
 import { getLevelIdsInScope } from './exams';
 import { MANDARIN_SEED } from './data/seed/mandarin';
 
+import { buildSession, markChapter, stepsForChapter, type ChapterStatus, type LessonStep } from './lesson';
+import { getGrammarPoints } from './grammar';
+
 const NOW = '2026-03-01T09:00:00.000Z';
 
 async function makeEngine(now = NOW) {
@@ -1202,5 +1205,126 @@ describe('all the languages at once', () => {
 
     engine.getLanguageSummaries();
     expect(engine.activeLanguage).toBe('zh');
+  });
+});
+
+/**
+ * The join: a chapter walked, marked, and scheduled.
+ *
+ * The ladder above has been right all along and nothing called it. The
+ * session asked "has this been read?" and the screen set a boolean, so a
+ * point read in March and a point read this morning were the same thing and
+ * grammar was the one part of an app built on spaced repetition that was
+ * never spaced. These tests close that loop with a real engine, because the
+ * pieces each being correct is exactly what was true while the feature was
+ * broken.
+ */
+describe('a chapter, marked and then scheduled', () => {
+  const points = getGrammarPoints('zh');
+
+  /** What the lesson screen asks the engine, in one place. */
+  const statusFrom = (engine: StudyEngine, now: string) => (id: string): ChapterStatus => {
+    if (!engine.isGrammarLearned(id)) return 'fresh';
+    const due = engine.grammarDue(id);
+    return due === undefined || due <= now ? 'due' : 'resting';
+  };
+
+  /** Everything the chapter asked, answered correctly. */
+  const allRight = (steps: LessonStep[]): Record<string, string> => {
+    const answers: Record<string, string> = {};
+    for (const step of steps) {
+      if (step.kind === 'drill' && step.exercise.kind === 'blank') {
+        answers[step.exercise.id] = step.exercise.answer;
+      }
+      if (step.kind === 'check') {
+        for (const question of step.questions) {
+          const right = question.options.find((option) => option.correct);
+          if (right) answers[question.id] = right.id;
+        }
+      }
+    }
+    return answers;
+  };
+
+  it('opens on unread points and closes one onto the ladder', async () => {
+    const { engine } = await makeEngine();
+    const plan = buildSession({
+      points,
+      status: statusFrom(engine, NOW),
+      questions: [],
+      maxChapters: 3,
+    });
+    expect(plan.modes).toEqual(['first', 'first', 'first']);
+
+    const first = plan.chapters[0]!;
+    const result = markChapter(stepsForChapter(plan, 0), allRight(stepsForChapter(plan, 0)));
+    expect(result.passed).toBe(true);
+
+    await engine.setGrammarLearned(first.id, true);
+    await engine.recordGrammarPractice(first.id, result.passed);
+
+    expect(engine.grammarStreak(first.id)).toBe(1);
+    expect(engine.grammarDue(first.id)).toBe(addDays(NOW, 3));
+  });
+
+  it('does not offer a point again the same day it was practised', async () => {
+    const { engine } = await makeEngine();
+    const plan = buildSession({ points, status: statusFrom(engine, NOW), questions: [] });
+
+    for (let at = 0; at < plan.chapters.length; at += 1) {
+      const point = plan.chapters[at]!;
+      await engine.setGrammarLearned(point.id, true);
+      await engine.recordGrammarPractice(point.id, true);
+    }
+    const walked = new Set(plan.chapters.map((point) => point.id));
+
+    const next = buildSession({ points, status: statusFrom(engine, NOW), questions: [] });
+    expect(next.chapters.some((point) => walked.has(point.id))).toBe(false);
+    expect(next.modes).toEqual(['first', 'first', 'first']);
+  });
+
+  it('brings it back as practice once it falls due', async () => {
+    const { engine } = await makeEngine();
+    await engine.setGrammarLearned('zh-shi', true);
+    await engine.recordGrammarPractice('zh-shi', true);
+
+    const later = addDays(NOW, 4);
+    const plan = buildSession({
+      points,
+      status: statusFrom(engine, later),
+      questions: [],
+      maxChapters: 2,
+    });
+
+    expect(plan.chapters[0]!.id).toBe('zh-shi');
+    expect(plan.modes[0]).toBe('review');
+    // And the one new point a sitting always keeps room for.
+    expect(plan.modes[1]).toBe('first');
+  });
+
+  it('sends a failed sitting back to the bottom of the ladder', async () => {
+    const { engine } = await makeEngine();
+    const plan = buildSession({ points, status: statusFrom(engine, NOW), questions: [] });
+    const point = plan.chapters[0]!;
+
+    await engine.setGrammarLearned(point.id, true);
+    await engine.recordGrammarPractice(point.id, true);
+    await engine.recordGrammarPractice(point.id, true);
+    expect(engine.grammarStreak(point.id)).toBe(2);
+
+    // Nothing answered: unanswered counts as missed, the same rule the paper uses.
+    const result = markChapter(stepsForChapter(plan, 0), {});
+    /*
+     * Asserted rather than guarded. A real chapter built from the real
+     * syllabus has to contain something that can be marked, or the pass is
+     * vacuous and every sitting climbs the ladder for free — which is the
+     * failure this whole change exists to stop.
+     */
+    expect(result.gradeable).toBeGreaterThan(0);
+    expect(result.passed).toBe(false);
+
+    await engine.recordGrammarPractice(point.id, false);
+    expect(engine.grammarStreak(point.id)).toBe(0);
+    expect(engine.grammarDue(point.id)).toBe(addDays(NOW, 1));
   });
 });

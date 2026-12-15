@@ -7,12 +7,15 @@ import {
   chapterAt,
   findExamLevel,
   getGrammarPoints,
+  markChapter,
   pickVoices,
+  stepsForChapter,
   type ExamQuestion,
   type GrammarExercise,
   type GrammarPoint,
   type LessonStep,
   type Question,
+  type ChapterStatus,
   type SessionPlan,
 } from '@language-srs/core';
 import { useEngine } from '../providers';
@@ -66,9 +69,25 @@ export function Lesson() {
     const entries = engine.getEntries(code);
     const sittable = Boolean(level) && canSitExam(entries, profile.targetLevelId, code);
 
+    /*
+     * What the scheduler says about each point.
+     *
+     * The ladder was already in the engine — intervals, due dates, a streak,
+     * even the migration for the shape it used to have. Nothing called it.
+     * The session asked only "has this been read?", so a point read in March
+     * and a point read this morning were the same thing, and grammar was the
+     * one part of an app built on spaced repetition that was never spaced.
+     */
+    const now = new Date().toISOString();
+    const status = (id: string): ChapterStatus => {
+      if (!engine.isGrammarLearned(id)) return 'fresh';
+      const due = engine.grammarDue(id);
+      return due === undefined || due <= now ? 'due' : 'resting';
+    };
+
     return buildSession({
       points,
-      learned: (id) => engine.isGrammarLearned(id),
+      status,
       questions,
       /*
        * The check, built from the same syllabus the paper would use — and
@@ -173,14 +192,27 @@ export function Lesson() {
   }
 
   /*
-   * A chapter is marked learned as the session leaves it, not when a learner
-   * presses a button called "Next chapter" — there is no such button any more.
+   * A chapter is closed as the session leaves it, not when a learner presses a
+   * button called "Next chapter" — there is no such button any more.
+   *
+   * Closing it marks the sitting and moves the point along its ladder. A
+   * clean sitting climbs a rung; a failed one drops to the bottom, because
+   * getting a rule wrong means the understanding was not there and resuming
+   * at sixteen days would be treating a misunderstanding as a lapse of
+   * memory. The screen used to set a boolean and the ladder was never touched.
    */
+  const closeChapter = (point: GrammarPoint) => {
+    const at = plan.chapters.findIndex((candidate) => candidate.id === point.id);
+    const { passed } = markChapter(stepsForChapter(plan, at), answers);
+    void mutate(async (instance) => {
+      if (!instance.isGrammarLearned(point.id)) await instance.setGrammarLearned(point.id, true);
+      await instance.recordGrammarPractice(point.id, passed);
+    });
+  };
+
   const advance = () => {
     const next = plan.steps[index + 1];
-    if (chapter && (next === undefined || next.kind === 'chapter')) {
-      void mutate((instance) => instance.setGrammarLearned(chapter.id, true));
-    }
+    if (chapter && (next === undefined || next.kind === 'chapter')) closeChapter(chapter);
     setRevealed(false);
     setMarked(false);
     setIndex((at) => at + 1);
@@ -268,7 +300,7 @@ function StepView({
       return (
         <section className="chaptermark">
           <span className="chaptermark__count">
-            Chapter {step.index} of {step.total}
+            {step.mode === 'review' ? 'Practice' : 'Chapter'} {step.index} of {step.total}
           </span>
           <span className="chaptermark__form">{step.point.form}</span>
           <h2 className="chaptermark__title">{step.point.title}</h2>
