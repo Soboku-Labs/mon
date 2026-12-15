@@ -204,6 +204,52 @@ const sourced = quoted.every((line) => /proverb|Analects|Daodejing|\d{4}|Xunzi|f
 check('every line names where it is from', sourced, true);
 console.log(`  first line: ${JSON.stringify((quoted[0] ?? '').replace(/\n/g, ' · ').slice(0, 150))}`);
 
+/*
+ * Grammar is scheduled, not ticked off.
+ *
+ * The engine's ladder had been there all along and nothing called it: the
+ * session asked "has this been read?", so a point read in March and a point
+ * read this morning were the same thing. What this checks is that walking a
+ * chapter writes a real record with a date on it, and that a point just
+ * practised is then left alone rather than offered straight back.
+ */
+console.log('\ngrammar comes back on a schedule');
+const scheduled = await page.evaluate(() => {
+  for (let i = 0; i < localStorage.length; i += 1) {
+    const key = localStorage.key(i);
+    if (key && key.endsWith(':srs:v1:grammar')) return JSON.parse(localStorage.getItem(key));
+  }
+  return null;
+});
+const records = Object.entries(scheduled ?? {});
+console.log(`  points scheduled: ${records.length}`);
+check('the chapters walked were put on the ladder', records.length > 0, true);
+check(
+  'each one has a date it next wants practising',
+  records.every(([, r]) => typeof r.due === 'string' && r.due > new Date().toISOString()),
+  true,
+);
+check(
+  'and keeps the date it was first read',
+  records.every(([, r]) => typeof r.learnedAt === 'string'),
+  true,
+);
+
+// A point practised a minute ago is resting, so the next sitting moves on.
+await page.goto(`${BASE}/lesson`, { waitUntil: 'networkidle' });
+await page.waitForTimeout(2200);
+const opened = await page.locator('.chaptermark__title').first().innerText();
+console.log(`  next sitting opens on: ${JSON.stringify(opened)}`);
+check(
+  'a point just practised is not offered straight back',
+  records.some(([id]) => opened.includes(id)),
+  false,
+);
+// Uppercased by CSS, which has caught this suite out before.
+const label = await page.locator('.chaptermark__count').first().innerText();
+console.log(`  labelled: ${JSON.stringify(label)}`);
+check('and it is labelled as new material, not practice', /CHAPTER/.test(label), true);
+
 await browser.close();
 
 if (problems.length) {

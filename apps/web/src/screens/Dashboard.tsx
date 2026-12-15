@@ -8,7 +8,6 @@ import {
   achievementsFor,
   earnedCount,
   findMinimalPairs,
-  nextLessonChapter,
   getToneSystem,
   kindLabel,
   known,
@@ -107,12 +106,28 @@ export function Dashboard() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [engine, revision, profile.languageCode, profile.targetLevelId]);
 
-  /** What the chapter button says, which depends on whether one is under way. */
+  /**
+   * What the chapter button says.
+   *
+   * It names what the sitting will actually open on, and a sitting opens on
+   * what is due before it opens on anything new — so a learner with grammar
+   * waiting is told that rather than being offered the next unread title and
+   * then handed a review.
+   */
   const chapterLabel = useMemo(() => {
     const points = getGrammarPoints(profile.languageCode);
-    const next = nextLessonChapter(points, (id) => engine.isGrammarLearned(id));
-    if (!next) return 'Study';
-    return engine.isGrammarLearned(next.id) ? 'Next chapter' : `Chapter: ${next.title}`;
+    if (points.length === 0) return 'Study';
+
+    const waiting = engine.grammarDueNow(points.map((point) => point.id));
+    const first = points.find((point) => waiting.includes(point.id));
+    if (first) {
+      return waiting.length > 1
+        ? `Practise: ${first.title} +${waiting.length - 1}`
+        : `Practise: ${first.title}`;
+    }
+
+    const unread = points.find((point) => !engine.isGrammarLearned(point.id));
+    return unread ? `Chapter: ${unread.title}` : 'Practise again';
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [engine, revision, profile.languageCode]);
 

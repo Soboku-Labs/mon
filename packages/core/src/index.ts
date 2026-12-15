@@ -180,8 +180,26 @@ export {
 export type { TutorAnswer, TutorContext, TutorRequest } from './tutor';
 
 /** A chapter: taught, drilled, interrupted by real cards, then checked. */
-export { buildLesson, buildSession, chapterAt, lessonProgress, nextLessonChapter } from './lesson';
-export type { BuildLessonOptions, BuildSessionOptions, LessonChapter, LessonStep, SessionPlan } from './lesson';
+export {
+  buildLesson,
+  buildSession,
+  chapterAt,
+  CHAPTER_PASS,
+  lessonProgress,
+  markChapter,
+  nextLessonChapter,
+  stepsForChapter,
+} from './lesson';
+export type {
+  BuildLessonOptions,
+  BuildSessionOptions,
+  ChapterMode,
+  ChapterResult,
+  ChapterStatus,
+  LessonChapter,
+  LessonStep,
+  SessionPlan,
+} from './lesson';
 
 /** A mock paper in the exam's published shape — never a reproduction of a real one. */
 export { buildMockExam, canSitExam, markExam } from './exam';
