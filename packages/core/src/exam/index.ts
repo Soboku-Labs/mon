@@ -1,3 +1,4 @@
+import { buildConstructQuestions } from './constructs';
 import { getExamLevel, getLevelIdsInScope } from '../exams';
 import { shuffleWith } from '../utils/random';
 import type { ExamLevel, ExamSection } from '../types/exam';
@@ -55,6 +56,8 @@ export interface ExamQuestion {
   options: { id: string; label: string; correct: boolean }[];
   /** The entry this came from, so a result can link back to the word. */
   entryId?: string;
+  /** The grammar point this came from, so a paper can report per construct. */
+  pointId?: string;
   /** Whether an answer can be marked at all. */
   scored: boolean;
 }
@@ -102,7 +105,7 @@ export function buildMockExam(options: BuildExamOptions): MockExam {
 
   const sections = level.sections.map((section) => ({
     section,
-    questions: questionsFor(section, pool, grammar, perSection, random),
+    questions: questionsFor(section, pool, grammar, perSection, random, options.seed ?? 1),
   }));
 
   const scoredQuestions = sections
@@ -132,6 +135,7 @@ function questionsFor(
   grammar: GrammarPoint[],
   count: number,
   random: <T>(items: T[]) => T[],
+  seed: number,
 ): ExamQuestion[] {
   if (section.skill === 'speaking') {
     /*
@@ -155,9 +159,27 @@ function questionsFor(
       }));
   }
 
-  const chosen = random(pool).slice(0, Math.min(count, pool.length));
+  /*
+   * The reading section carries the grammar, where there is any.
+   *
+   * This argument had been accepted and ignored since the paper was written,
+   * so a learner could sit a whole mock exam for a level whose standard
+   * examines grammar and never be asked about a construct. Half the section,
+   * so the paper still tests the vocabulary it is also meant to.
+   */
+  const constructs =
+    section.skill === 'reading' && grammar.length > 0
+      ? buildConstructQuestions({
+          points: grammar,
+          sectionId: section.id,
+          count: Math.max(1, Math.floor(count / 2)),
+          seed,
+        })
+      : [];
 
-  return chosen.map((entry, index) => {
+  const chosen = random(pool).slice(0, Math.max(0, Math.min(count - constructs.length, pool.length)));
+
+  const vocabulary = chosen.map((entry, index) => {
     // A gap question needs a sentence to put a gap in, so the kind follows
     // what the entry actually has rather than being decided in advance.
     const example = section.skill === 'reading' ? entry.examples[0] : undefined;
@@ -195,6 +217,12 @@ function questionsFor(
       scored: true,
     };
   });
+
+  // Renumbered together, so no two questions in a section share an id.
+  return [...constructs, ...vocabulary].map((question, index) => ({
+    ...question,
+    id: `${section.id}:${index}`,
+  }));
 }
 
 export interface ExamResult {

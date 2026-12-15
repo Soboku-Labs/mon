@@ -1,20 +1,25 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   BLANK,
+  buildConstructQuestions,
   buildMockExam,
   buildSession,
   canSitExam,
   chapterAt,
   findExamLevel,
   getGrammarPoints,
+  getLevelIdsInScope,
   markChapter,
+  markPaper,
   pickVoices,
+  remediate,
   stepsForChapter,
   type ExamQuestion,
   type GrammarExercise,
   type GrammarPoint,
   type LessonStep,
   type Question,
+  type ChapterResult,
   type ChapterStatus,
   type SessionPlan,
 } from '@language-srs/core';
@@ -51,11 +56,24 @@ export function Lesson() {
   const [revealed, setRevealed] = useState(false);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [marked, setMarked] = useState(false);
+  /** Chapters already sent back through, so a fail cannot loop for ever. */
+  const [repeated, setRepeated] = useState<string[]>([]);
+  /** What the closing paper said, once it has been sat. */
+  const [paper, setPaper] = useState<{ point: GrammarPoint; result: ChapterResult }[]>([]);
 
   const build = useCallback<() => SessionPlan>(() => {
     const profile = engine.getProfile(code);
+    /*
+     * The points in scope, and only those.
+     *
+     * This took every point written for the language, so a learner at HSK 1
+     * was taught 了 — which is HSK 2 grammar — in their third chapter, and
+     * the dashboard, the grammar screen and the lesson each had a different
+     * idea of how many points existed.
+     */
+    const scope = new Set(getLevelIdsInScope(profile.targetLevelId));
     const points: GrammarPoint[] = [
-      ...getGrammarPoints(code),
+      ...getGrammarPoints(code).filter((point) => scope.has(point.levelId)),
       ...generated.pointsFor(profile.targetLevelId),
     ];
 
@@ -90,27 +108,45 @@ export function Lesson() {
       status,
       questions,
       /*
-       * The check, built from the same syllabus the paper would use — and
-       * seeded per chapter so the three checks in a sitting are not the same
-       * five questions three times.
+       * The check, on the construct this chapter taught.
        *
-       * Only where there is enough vocabulary to make four distinct options;
-       * otherwise the "check" teaches somebody to recognise the shape of the
-       * list rather than the language.
+       * It used to be five questions from the vocabulary paper under a
+       * heading reading "on what this chapter covered" — so a chapter on 是
+       * ended by asking the meaning of 星期, and somebody could fail it
+       * without ever being asked about 是. The paper builder took a `grammar`
+       * argument and never read it.
        */
-      checkFor: (_point, at) =>
-        sittable && level
+      checkFor: (point, at) =>
+        buildConstructQuestions({ points: [point], pool: points, count: 5, seed: at + 1 }),
+      /*
+       * And the paper at the end, over everything the sitting covered.
+       *
+       * The constructs first, because they are what was taught, and then the
+       * vocabulary section from the real paper where there is enough deck to
+       * build one — a sitting should end on something shaped like the exam,
+       * not on a longer version of the last chapter.
+       */
+      paperFor: (covered) => [
+        ...buildConstructQuestions({
+          points: covered,
+          pool: points,
+          sectionId: 'grammar',
+          count: 6,
+          seed: daySeed(),
+        }),
+        ...(sittable && level
           ? buildMockExam({
               level,
               languageCode: code,
               entries,
-              perSection: 3,
-              seed: at + 1,
+              perSection: 4,
+              seed: daySeed(),
             })
               .sections.flatMap((section) => section.questions)
-              .filter((question) => question.scored)
-              .slice(0, 5)
-          : [],
+              .filter((question) => question.scored && question.sectionId !== 'grammar')
+              .slice(0, 4)
+          : []),
+      ],
       /*
        * A different handful every sitting, keyed to the day rather than to
        * the lesson — a fixed rotation is noticed within a week and then
@@ -145,6 +181,8 @@ export function Lesson() {
     setRevealed(false);
     setAnswers({});
     setMarked(false);
+    setRepeated([]);
+    setPaper([]);
   }, [build]);
 
   // A different language, or grammar that has finished generating, is a
@@ -171,11 +209,25 @@ export function Lesson() {
   const step = plan.steps[index];
   const chapter = chapterAt(plan, index);
 
+  /*
+   * Work done, counted the same way the total is.
+   *
+   * The counter used to read `index + 1` against a total that left out the
+   * chapter markers and the closing lines, so it drifted ahead of itself and
+   * then sat pinned at the total for the last several screens.
+   */
+  const done = plan.steps
+    .slice(0, index + 1)
+    .filter((each) => !['chapter', 'voice', 'again'].includes(each.kind)).length;
+
   if (!step) {
+    const missed = paper.filter((each) => !each.result.passed);
+    const sat = paper.length > 0;
+
     return (
       <Screen>
         <Rise index={0}>
-          <Title>Done for now</Title>
+          <Title>{sat && missed.length > 0 ? 'Worth another look' : 'Done for now'}</Title>
           <Caption>
             {plan.chapters.length === 1
               ? `${plan.chapters[0]!.title} — read, drilled and checked.`
@@ -183,9 +235,46 @@ export function Lesson() {
             The cards you answered have gone back into the schedule.
           </Caption>
         </Rise>
-        <Rise index={1}>
-          <BigButton label="Back to the day" onClick={() => navigate('/home')} />
-          <TextButton label="Keep going" muted onClick={restart} />
+
+        {/*
+          * What the paper said, construct by construct.
+          *
+          * Sitting a paper and being told only "done" wastes the one thing a
+          * paper is for. A point missed here has been put back for another
+          * pass whatever its own chapter said, and saying so is the
+          * difference between a schedule somebody trusts and one that
+          * silently decides things about them.
+          */}
+        {sat ? (
+          <Rise index={1}>
+            <div className="awards">
+              {paper.map(({ point, result }) => (
+                <div
+                  key={point.id}
+                  className={`award${result.passed ? '' : ' award--locked'}`}
+                >
+                  <span className="award__name">{point.title}</span>
+                  <span className="award__detail">
+                    {result.correct} of {result.gradeable}
+                    {result.passed ? '' : ' — back for another pass'}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </Rise>
+        ) : null}
+
+        <Rise index={2}>
+          {missed.length > 0 ? (
+            <BigButton label="Go through those again" onClick={restart} />
+          ) : (
+            <BigButton label="Back to the day" onClick={() => navigate('/home')} />
+          )}
+          {missed.length > 0 ? (
+            <TextButton label="Back to the day" muted onClick={() => navigate('/home')} />
+          ) : (
+            <TextButton label="Keep going" muted onClick={restart} />
+          )}
         </Rise>
       </Screen>
     );
@@ -210,6 +299,83 @@ export function Lesson() {
     });
   };
 
+  /**
+   * How the chapter in front of us is going, where it has been marked.
+   *
+   * Read from the same function the ladder is moved by, so the number on
+   * screen and the number that decides the schedule cannot drift apart.
+   */
+  const chapterSoFar = () => {
+    const at = plan.chapters.findIndex((candidate) => candidate.id === chapter?.id);
+    return at < 0 ? undefined : markChapter(stepsForChapter(plan, at), answers);
+  };
+
+  /*
+   * Under the pass mark, go through it again — now, not tomorrow.
+   *
+   * Dropping the point to the bottom of the ladder brings it back in a day,
+   * which is right for the schedule and useless in the moment: somebody who
+   * has just found out they did not understand 是 is exactly the person who
+   * should be shown 是 again while they still care. Once per chapter per
+   * sitting, or a learner who is simply stuck would never get out.
+   */
+  const goAgain = () => {
+    if (!chapter) return;
+    const at = plan.chapters.findIndex((candidate) => candidate.id === chapter.id);
+    const result = chapterSoFar();
+    setPlan(
+      remediate(plan, at, {
+        share: result?.share ?? 0,
+        // A different paper: passing has to mean answering different
+        // questions, not remembering which option turned green.
+        check: buildConstructQuestions({
+          points: [chapter],
+          pool: plan.chapters,
+          count: 5,
+          seed: at + 100,
+        }),
+      }),
+    );
+    setRepeated((held) => [...held, chapter.id]);
+    setRevealed(false);
+    setMarked(false);
+    setIndex((of) => of + 1);
+  };
+
+  /*
+   * Whether this check has been failed and not yet repeated.
+   *
+   * Only offered once per chapter per sitting: somebody who is genuinely
+   * stuck should move on and meet the point again tomorrow, not be held on
+   * one screen until they guess.
+   */
+  const failedHere =
+    step.kind === 'check' &&
+    marked &&
+    chapter !== undefined &&
+    !repeated.includes(chapter.id) &&
+    chapterSoFar()?.passed === false;
+
+  /*
+   * Handing in the paper, which is allowed to overrule the chapters.
+   *
+   * A construct that passed its own chapter and was then missed on the paper
+   * has not been learned, whatever the chapter said — the chapter asked about
+   * it in isolation, minutes after teaching it. So a miss here sends the
+   * point back down the ladder. Only downwards: the paper can demote a point,
+   * never promote one it did not examine.
+   */
+  const handIn = (questions: ExamQuestion[], points: GrammarPoint[]) => {
+    const marks = markPaper(questions, answers, points);
+    setPaper(marks);
+    setMarked(true);
+    void mutate(async (instance) => {
+      for (const { point, result } of marks) {
+        if (!result.passed) await instance.recordGrammarPractice(point.id, false);
+      }
+    });
+  };
+
   const advance = () => {
     const next = plan.steps[index + 1];
     if (chapter && (next === undefined || next.kind === 'chapter')) closeChapter(chapter);
@@ -224,13 +390,13 @@ export function Lesson() {
         <div className="lesson__bar">
           {/* The marker says the title in full underneath; twice is noise. */}
           <span className="lesson__chapter">
-            {step.kind === 'chapter' || step.kind === 'voice' ? '' : chapter?.title}
+            {['chapter', 'voice', 'paper'].includes(step.kind) ? '' : chapter?.title}
           </span>
           <span className="lesson__step">
-            {Math.min(index + 1, plan.total)} / {plan.total}
+            {done} / {plan.total}
           </span>
         </div>
-        <ProgressBar value={Math.min(index / Math.max(plan.total, 1), 1)} />
+        <ProgressBar value={Math.min(done / Math.max(plan.total, 1), 1)} />
       </Rise>
 
       <Rise index={1}>
@@ -253,10 +419,22 @@ export function Lesson() {
       <Rise index={2}>
         {step.kind === 'card' ? null : step.kind === 'check' ? (
           marked ? (
-            <BigButton label="Carry on" onClick={advance} />
+            failedHere ? (
+              <BigButton label="Go through it again" onClick={goAgain} />
+            ) : (
+              <BigButton label="Carry on" onClick={advance} />
+            )
           ) : (
             <BigButton label="Mark it" onClick={() => setMarked(true)} />
           )
+        ) : step.kind === 'paper' ? (
+          marked ? (
+            <BigButton label="Finish" onClick={advance} />
+          ) : (
+            <BigButton label="Hand it in" onClick={() => handIn(step.questions, step.points)} />
+          )
+        ) : step.kind === 'again' ? (
+          <BigButton label="Take me through it" onClick={advance} />
         ) : step.kind === 'chapter' ? (
           <BigButton label="Begin" onClick={advance} />
         ) : step.kind === 'voice' ? (
@@ -359,6 +537,57 @@ function StepView({
         </section>
       );
 
+    /*
+     * The heading on a repeat.
+     *
+     * Said plainly, with the score. A chapter that silently started over
+     * would read as a bug, and the number is the reason — somebody who got
+     * one in five has been told something true about where they are.
+     */
+    case 'again':
+      return (
+        <section className="chaptermark">
+          <span className="chaptermark__count">{Math.round(step.share * 100)}% — not through yet</span>
+          <span className="chaptermark__form">{step.point.form}</span>
+          <h2 className="chaptermark__title">{step.point.title}</h2>
+          <p className="teach__body">
+            Worth another pass. The explanation again, then the same construct asked a different
+            way.
+          </p>
+        </section>
+      );
+
+    /*
+     * The paper that closes the sitting.
+     *
+     * Marked in one go like the real thing, and reported by how much of it
+     * was right rather than question by question as it is answered.
+     */
+    case 'paper': {
+      const right = step.questions.filter(
+        (q) => answers[q.id] === q.options.find((o) => o.correct)?.id,
+      ).length;
+      return (
+        <section className="teach">
+          <Caption>
+            {marked
+              ? `${right} of ${step.questions.length} right — ${Math.round((right / Math.max(step.questions.length, 1)) * 100)}%.`
+              : `The paper: ${step.questions.length} questions on everything this sitting covered.`}
+          </Caption>
+          {step.questions.map((question) => (
+            <CheckQuestion
+              key={question.id}
+              question={question}
+              chosen={answers[question.id]}
+              marked={marked}
+              languageCode={languageCode}
+              onChoose={(option) => onAnswer(question.id, option)}
+            />
+          ))}
+        </section>
+      );
+    }
+
     case 'voice':
       return (
         <figure className="voice">
@@ -404,7 +633,7 @@ function StepView({
           <Caption>
             {marked
               ? `${step.questions.filter((q) => answers[q.id] === q.options.find((o) => o.correct)?.id).length} of ${step.questions.length} right.`
-              : 'A few in the exam’s format, on what this chapter covered.'}
+              : 'In the exam’s format, on the construct this chapter taught.'}
           </Caption>
           {step.questions.map((question) => (
             <CheckQuestion
@@ -432,13 +661,37 @@ function Drill({
   onAnswer: (id: string, option: string) => void;
 }) {
   if (exercise.kind === 'match') {
+    /*
+     * This printed each sentence next to its translation and called itself
+     * "Which is which?" — there was nothing to match, nothing to answer and
+     * nothing to get wrong. Now the glosses are the options and the pairing
+     * is actually made, which also gives the chapter something to mark.
+     */
+    const glosses = exercise.pairs.map((pair) => pair.gloss).sort();
     return (
       <section className="teach">
         <Caption>Which is which?</Caption>
         {exercise.pairs.map((pair) => (
-          <div key={pair.id} className="teach__example">
+          <div key={pair.id} className="match">
             <span className="teach__target">{pair.target}</span>
-            <span className="teach__gloss">{pair.gloss}</span>
+            <div className="exam__options">
+              {glosses.map((gloss) => (
+                <button
+                  key={gloss}
+                  type="button"
+                  className={`exam__option${
+                    answers[pair.id] === gloss
+                      ? gloss === pair.gloss
+                        ? ' exam__option--right'
+                        : ' exam__option--wrong'
+                      : ''
+                  }`}
+                  onClick={() => onAnswer(pair.id, gloss)}
+                >
+                  {gloss}
+                </button>
+              ))}
+            </div>
           </div>
         ))}
       </section>
@@ -473,6 +726,35 @@ function Drill({
     );
   }
 
+  if (exercise.kind === 'recall') {
+    /*
+     * This rendered an empty page.
+     *
+     * The old code looked for a `prompt` or a `sentence` on the exercise, and
+     * a recall exercise has neither — it has the form, the pattern and the
+     * answer. So the screen said "Recall" over nothing at all, and the only
+     * thing to do was press Next.
+     */
+    return (
+      <section className="teach">
+        <Caption>What does this do?</Caption>
+        <span className="teach__form">{exercise.form}</span>
+        <p className="teach__pattern">{exercise.pattern}</p>
+        {answers[exercise.id] ? (
+          <p className="teach__body">{exercise.answer}</p>
+        ) : (
+          <button
+            type="button"
+            className="exam__option"
+            onClick={() => onAnswer(exercise.id, 'shown')}
+          >
+            Show me
+          </button>
+        )}
+      </section>
+    );
+  }
+
   return (
     <section className="teach">
       <Caption>Recall</Caption>
@@ -501,12 +783,52 @@ function Card({
 }) {
   const { entry, card } = question.card;
 
+  /*
+   * What goes on the front depends on what is being asked.
+   *
+   * This used to show `entry.target` for every kind, which meant a
+   * production card — "what is the word for this?" — printed the word it was
+   * asking for, and four different cards on the same entry were four
+   * identical screens. The review screen had always done this properly; the
+   * lesson was built without it.
+   */
+  const asks: Record<string, string> = {
+    recognition: 'What does it mean?',
+    production: 'What is the word?',
+    listening: 'What did you hear?',
+    reading: 'Fill the gap',
+    writing: 'Write it',
+    tone: 'Which tones?',
+    script: 'Read it',
+    grammar: 'Which form?',
+  };
+  const example = entry.examples[0];
+  const hidesTarget =
+    card.kind === 'production' || card.kind === 'listening' || card.kind === 'writing';
+
   return (
     <section className="lessoncard">
-      <Caption>From your deck</Caption>
-      <span className="lessoncard__target">{entry.target}</span>
+      <Caption>From your deck · {asks[card.kind] ?? 'Recall it'}</Caption>
+      {card.kind === 'listening' ? (
+        <button
+          type="button"
+          className="exam__play"
+          onClick={() => speak(entry.target, entry.languageCode)}
+        >
+          ▶ Play
+        </button>
+      ) : card.kind === 'production' || card.kind === 'writing' ? (
+        <span className="lessoncard__meaning">{entry.meanings.join(', ')}</span>
+      ) : card.kind === 'reading' && example ? (
+        <span className="lessoncard__target">
+          {example.target.split(entry.target).join('＿＿')}
+        </span>
+      ) : (
+        <span className="lessoncard__target">{entry.target}</span>
+      )}
       {revealed ? (
         <>
+          {hidesTarget ? <span className="lessoncard__target">{entry.target}</span> : null}
           <span className="lessoncard__reading">{entry.reading}</span>
           <span className="lessoncard__meaning">{entry.meanings.join(', ')}</span>
           <div className="exam__options">

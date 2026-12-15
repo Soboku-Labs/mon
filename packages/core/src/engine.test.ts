@@ -1236,6 +1236,10 @@ describe('a chapter, marked and then scheduled', () => {
       if (step.kind === 'drill' && step.exercise.kind === 'blank') {
         answers[step.exercise.id] = step.exercise.answer;
       }
+      // Matching is a question now, so it is part of "everything answered".
+      if (step.kind === 'drill' && step.exercise.kind === 'match') {
+        for (const pair of step.exercise.pairs) answers[pair.id] = pair.gloss;
+      }
       if (step.kind === 'check') {
         for (const question of step.questions) {
           const right = question.options.find((option) => option.correct);

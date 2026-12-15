@@ -56,6 +56,10 @@ export type LessonStep =
   | { kind: 'card'; question: Question }
   /** The chapter check: exam-format questions, marked together. */
   | { kind: 'check'; questions: ExamQuestion[] }
+  /** Going back through a chapter that was not passed. */
+  | { kind: 'again'; point: GrammarPoint; share: number }
+  /** The paper at the end of the sitting, over everything it covered. */
+  | { kind: 'paper'; questions: ExamQuestion[]; points: GrammarPoint[] }
   /** A line from the language, set between the chapters. */
   | { kind: 'voice'; voice: Voice };
 
@@ -277,6 +281,15 @@ export interface BuildSessionOptions {
   questions: Question[];
   /** Builds the check for a chapter, or returns nothing where it cannot. */
   checkFor?: (point: GrammarPoint, index: number) => ExamQuestion[];
+  /**
+   * Builds the paper that closes the sitting, over everything it covered.
+   *
+   * A chapter check asks whether one construct landed. The paper asks whether
+   * they landed *together*, after the others have had a chance to interfere —
+   * which is the thing a chapter-at-a-time flow cannot tell you and the exam
+   * will.
+   */
+  paperFor?: (points: GrammarPoint[]) => ExamQuestion[];
   /** How many chapters one sitting is. */
   maxChapters?: number;
   /**
@@ -374,6 +387,16 @@ export function buildSession(options: BuildSessionOptions): SessionPlan {
     if (voice) steps.push({ kind: 'voice', voice });
   });
 
+  /*
+   * And the paper, last.
+   *
+   * After the closing line rather than before it, because the line is the
+   * breath between chapters and the paper is not a chapter — it is what the
+   * sitting was for.
+   */
+  const paper = options.paperFor?.(chapters) ?? [];
+  if (paper.length > 0) steps.push({ kind: 'paper', questions: paper, points: chapters });
+
   return {
     steps,
     chapters,
@@ -382,7 +405,7 @@ export function buildSession(options: BuildSessionOptions): SessionPlan {
      * Markers and quotations are not work. Counting them would make the bar
      * claim progress for a screen nobody did anything on.
      */
-    total: steps.filter((step) => step.kind !== 'chapter' && step.kind !== 'voice').length,
+    total: steps.filter((step) => !MARKERS.has(step.kind)).length,
   };
 }
 
@@ -399,6 +422,9 @@ export function buildSession(options: BuildSessionOptions): SessionPlan {
 function scopeCheck(questions: ExamQuestion[], chapter: number): ExamQuestion[] {
   return questions.map((question) => ({ ...question, id: `c${chapter}:${question.id}` }));
 }
+
+/** Screens that are punctuation rather than work, and so are not counted. */
+const MARKERS: ReadonlySet<LessonStep['kind']> = new Set(['chapter', 'voice', 'again']);
 
 /** The chapter a step belongs to, for a heading that follows the flow. */
 export function chapterAt(plan: SessionPlan, index: number): GrammarPoint | undefined {
@@ -435,9 +461,9 @@ export interface ChapterResult {
 /**
  * Mark one chapter from what the learner actually answered.
  *
- * Only the blanks and the check count. A matching exercise displays pairs and
- * never asks for an answer, and a recall prompt is read rather than answered —
- * grading those would be grading whether somebody pressed Next.
+ * The blanks, the matching and the questions count. A recall prompt is read
+ * rather than answered, so grading it would be grading whether somebody
+ * pressed Next.
  *
  * Unanswered counts as wrong, which is the same rule the mock paper uses and
  * the same rule the real one does. Otherwise skipping the hard half of a
@@ -452,15 +478,45 @@ export function markChapter(
   steps: LessonStep[],
   answers: Record<string, string>,
 ): ChapterResult {
+  /*
+   * The check is the measurement; the drills are practice.
+   *
+   * A drill tells you at once whether you were right, and nothing stops you
+   * trying the next option until one turns green — so a learner could reach
+   * the pass mark on the drills alone without knowing anything, which is
+   * exactly what happened the first time a robot walked this flow. A question
+   * you may retry until it is correct measures persistence, not knowledge.
+   *
+   * The drills still count where there is no check at all, because something
+   * is better than passing every chapter by default.
+   */
+  const graded: LessonStep[] = steps.some(
+    (step) => step.kind === 'check' || step.kind === 'paper',
+  )
+    ? steps.filter((step) => step.kind === 'check' || step.kind === 'paper')
+    : steps;
+
   let gradeable = 0;
   let correct = 0;
 
-  for (const step of steps) {
+  for (const step of graded) {
     if (step.kind === 'drill' && step.exercise.kind === 'blank') {
       gradeable += 1;
       if (answers[step.exercise.id] === step.exercise.answer) correct += 1;
     }
-    if (step.kind === 'check') {
+    /*
+     * Matching counts too, now that it is a question.
+     *
+     * It used to print each sentence beside its translation, so there was
+     * nothing to answer and nothing to mark. Each pair is one mark.
+     */
+    if (step.kind === 'drill' && step.exercise.kind === 'match') {
+      for (const pair of step.exercise.pairs) {
+        gradeable += 1;
+        if (answers[pair.id] === pair.gloss) correct += 1;
+      }
+    }
+    if (step.kind === 'check' || step.kind === 'paper') {
       for (const question of step.questions) {
         gradeable += 1;
         const right = question.options.find((option) => option.correct);
@@ -478,6 +534,97 @@ export function stepsForChapter(plan: SessionPlan, index: number): LessonStep[] 
   const starts = plan.steps.flatMap((step, at) => (step.kind === 'chapter' ? [at] : []));
   const from = starts[index];
   if (from === undefined) return [];
-  const to = starts[index + 1] ?? plan.steps.length;
+
+  /*
+   * Up to the next chapter, or to the paper — whichever comes first.
+   *
+   * The paper sits after the last chapter's steps, so a slice that ran to the
+   * end of the plan would fold the whole paper into the last chapter and mark
+   * that chapter on questions about all three.
+   */
+  const paperAt = plan.steps.findIndex((step) => step.kind === 'paper');
+  const nextChapter = starts[index + 1] ?? plan.steps.length;
+  const to = paperAt >= 0 ? Math.min(nextChapter, paperAt) : nextChapter;
   return plan.steps.slice(from, to);
+}
+
+/**
+ * Go back through a chapter that was not passed.
+ *
+ * Dropping the point to the bottom of the ladder, as a failed sitting does,
+ * means it comes back tomorrow. That is right for the schedule and useless in
+ * the moment: somebody who has just discovered they did not understand 是 is
+ * exactly the person who should be shown 是 again, now, while they care.
+ *
+ * What goes back in is the teaching, not the drills — the drills were already
+ * done and the answers are still on screen. Then the construct is asked again
+ * from a different seed, so passing means answering different questions
+ * rather than remembering which option was green.
+ */
+export function remediate(
+  plan: SessionPlan,
+  chapterIndex: number,
+  options: { check?: ExamQuestion[]; share?: number } = {},
+): SessionPlan {
+  const point = plan.chapters[chapterIndex];
+  if (!point) return plan;
+
+  const starts = plan.steps.flatMap((step, at) => (step.kind === 'chapter' ? [at] : []));
+  const from = starts[chapterIndex];
+  if (from === undefined) return plan;
+
+  const within = stepsForChapter(plan, chapterIndex);
+  const checkAt = within.findIndex((step) => step.kind === 'check');
+  // Without a check there is nothing to have failed, so nothing to repeat.
+  if (checkAt < 0) return plan;
+
+  const again: LessonStep[] = [
+    { kind: 'again', point, share: options.share ?? 0 },
+    { kind: 'teach', point },
+    { kind: 'examples', point },
+    ...(point.pitfall ? [{ kind: 'pitfall' as const, point }] : []),
+    ...(options.check && options.check.length > 0
+      ? [{ kind: 'check' as const, questions: options.check }]
+      : []),
+  ];
+
+  const at = from + checkAt + 1;
+  const steps = [...plan.steps.slice(0, at), ...again, ...plan.steps.slice(at)];
+  return {
+    ...plan,
+    steps,
+    total: steps.filter((step) => !MARKERS.has(step.kind)).length,
+  };
+}
+
+/**
+ * How each construct fared on the closing paper.
+ *
+ * The chapter checks say whether a point landed on its own. The paper says
+ * whether it survived the others — and a point that was passed in its own
+ * chapter and then missed on the paper has not been learned, whatever the
+ * chapter said. So the paper is allowed to overrule the chapter, downwards
+ * only: it can send a point back, never promote one.
+ */
+export function markPaper(
+  questions: ExamQuestion[],
+  answers: Record<string, string>,
+  points: GrammarPoint[],
+): { point: GrammarPoint; result: ChapterResult }[] {
+  return points.flatMap((point) => {
+    const mine = questions.filter((question) => question.pointId === point.id);
+    if (mine.length === 0) return [];
+
+    const correct = mine.filter(
+      (question) => answers[question.id] === question.options.find((o) => o.correct)?.id,
+    ).length;
+    const share = correct / mine.length;
+
+    return [
+      {
+        point,
+        result: { gradeable: mine.length, correct, share, passed: share >= CHAPTER_PASS },
+      },
+    ];
+  });
 }

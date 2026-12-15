@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import {
   bookFraction,
   getGrammarPoints,
+  getLevelIdsInScope,
   describePlace,
   findExamLevel,
   getLanguageProfile,
@@ -43,7 +44,18 @@ export function Dashboard() {
       journey: engine.getJourney(),
       goal: engine.getDailyGoal(),
       grammar: (() => {
-        const ids = getGrammarPoints(profile.languageCode).map((point) => point.id);
+        /*
+         * In scope, like the grammar screen counts it.
+         *
+         * This counted every point written for the language whatever level it
+         * belonged to, while /learn counted only the levels in scope — so the
+         * dashboard said "7 to read", the screen it links to said "0 of 6",
+         * and both were describing the same thing.
+         */
+        const scope = new Set(getLevelIdsInScope(profile.targetLevelId));
+        const ids = getGrammarPoints(profile.languageCode)
+          .filter((point) => scope.has(point.levelId))
+          .map((point) => point.id);
         return {
           total: ids.length,
           learned: engine.countGrammarLearned(ids),
@@ -115,7 +127,10 @@ export function Dashboard() {
    * then handed a review.
    */
   const chapterLabel = useMemo(() => {
-    const points = getGrammarPoints(profile.languageCode);
+    const scope = new Set(getLevelIdsInScope(profile.targetLevelId));
+    const points = getGrammarPoints(profile.languageCode).filter((point) =>
+      scope.has(point.levelId),
+    );
     if (points.length === 0) return 'Study';
 
     const waiting = engine.grammarDueNow(points.map((point) => point.id));
