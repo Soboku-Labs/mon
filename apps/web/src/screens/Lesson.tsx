@@ -4,6 +4,7 @@ import {
   buildConstructQuestions,
   buildMockExam,
   buildSession,
+  CHAPTER_PASS,
   canSitExam,
   chapterAt,
   findExamLevel,
@@ -17,6 +18,7 @@ import {
   type ExamQuestion,
   type GrammarExercise,
   type GrammarPoint,
+  type LanguageCode,
   type LessonStep,
   type Question,
   type ChapterResult,
@@ -27,6 +29,16 @@ import { useEngine } from '../providers';
 import { useRouter } from '../router';
 import { useGeneratedGrammar } from '../grammar';
 import { BigButton, Caption, ProgressBar, Rise, Screen, TextButton, Title } from '../ui';
+import {
+  againSeal,
+  BrushRule,
+  chapterSeal,
+  Enso,
+  InkDefs,
+  passSeal,
+  Seal,
+  setsVertically,
+} from '../components/Ink';
 
 /**
  * A session, which a chapter starts rather than is.
@@ -195,6 +207,7 @@ export function Lesson() {
   if (plan.steps.length === 0) {
     return (
       <Screen>
+        <div className="ink">
         <Title>Nothing to teach yet</Title>
         <Caption>
           This language has no grammar notes here. Write some from the grammar screen and the
@@ -202,6 +215,7 @@ export function Lesson() {
         </Caption>
         <TextButton label="Grammar" onClick={() => navigate('/learn')} />
         <TextButton label="Just review instead" muted onClick={() => navigate('/review')} />
+        </div>
       </Screen>
     );
   }
@@ -226,6 +240,23 @@ export function Lesson() {
 
     return (
       <Screen>
+        <div className="ink ink--end">
+        <InkDefs />
+        {/*
+          * The seal goes on last, and only on finished work.
+          *
+          * A sitting where everything landed is stamped; one with something
+          * to go back to is not, and gets the plain list instead. The stamp
+          * means something precisely because it can be withheld.
+          */}
+        {missed.length === 0 ? (
+          <div className="ink__finish">
+            <Enso />
+            <Seal size="lg" label="Passed">
+              {passSeal(code)}
+            </Seal>
+          </div>
+        ) : null}
         <Rise index={0}>
           <Title>{sat && missed.length > 0 ? 'Worth another look' : 'Done for now'}</Title>
           <Caption>
@@ -276,6 +307,7 @@ export function Lesson() {
             <TextButton label="Keep going" muted onClick={restart} />
           )}
         </Rise>
+        </div>
       </Screen>
     );
   }
@@ -386,6 +418,8 @@ export function Lesson() {
 
   return (
     <Screen>
+      <div className={`ink ink--${step.kind}`}>
+      <InkDefs />
       <Rise index={0}>
         <div className="lesson__bar">
           {/* The marker says the title in full underneath; twice is noise. */}
@@ -453,6 +487,7 @@ export function Lesson() {
         )}
         <TextButton label="Leave" muted onClick={back} />
       </Rise>
+      </div>
     </Screen>
   );
 }
@@ -472,7 +507,7 @@ function StepView({
   revealed: boolean;
   answers: Record<string, string>;
   marked: boolean;
-  languageCode: string;
+  languageCode: LanguageCode;
   onReveal: () => void;
   onAnswer: (id: string, option: string) => void;
   onGrade: (cardId: string, rating: 1 | 2 | 3 | 4) => void;
@@ -489,7 +524,18 @@ function StepView({
           <span className="chaptermark__count">
             {step.mode === 'review' ? 'Practice' : 'Chapter'} {step.index} of {step.total}
           </span>
-          <span className="chaptermark__form">{step.point.form}</span>
+          {/*
+            * The form, inside a circle painted round it, with the chapter
+            * sealed in the corner — the three things a hanging scroll has.
+            * The circle is drawn first, the character arrives inside it, and
+            * the seal is pressed on last, in that order, because that is the
+            * order they would be made in.
+            */}
+          <div className="chaptermark__stage">
+            <Enso />
+            <span className="chaptermark__form">{step.point.form}</span>
+            <Seal label={`Chapter ${step.index}`}>{chapterSeal(languageCode, step.index)}</Seal>
+          </div>
           <h2 className="chaptermark__title">{step.point.title}</h2>
         </section>
       );
@@ -497,7 +543,10 @@ function StepView({
     case 'teach':
       return (
         <section className="teach">
-          <span className="teach__form">{step.point.form}</span>
+          <span className="teach__form">
+            {step.point.form}
+            <BrushRule />
+          </span>
           <h2 className="teach__title">{step.point.title}</h2>
           <p className="teach__pattern">{step.point.pattern}</p>
           <p className="teach__body">{step.point.explanation}</p>
@@ -557,7 +606,10 @@ function StepView({
       return (
         <section className="chaptermark">
           <span className="chaptermark__count">{Math.round(step.share * 100)}% — not through yet</span>
-          <span className="chaptermark__form">{step.point.form}</span>
+          <div className="chaptermark__stage chaptermark__stage--again">
+            <span className="chaptermark__form">{step.point.form}</span>
+            <Seal label="Again">{againSeal(languageCode)}</Seal>
+          </div>
           <h2 className="chaptermark__title">{step.point.title}</h2>
           <p className="teach__body">
             Worth another pass. The explanation again, then the same construct asked a different
@@ -583,6 +635,12 @@ function StepView({
               ? `${right} of ${step.questions.length} right — ${Math.round((right / Math.max(step.questions.length, 1)) * 100)}%.`
               : `The paper: ${step.questions.length} questions on everything this sitting covered.`}
           </Caption>
+          {marked ? (
+            <Verdict
+              passed={right / Math.max(step.questions.length, 1) >= CHAPTER_PASS}
+              languageCode={languageCode}
+            />
+          ) : null}
           {step.questions.map((question) => (
             <CheckQuestion
               key={question.id}
@@ -599,8 +657,40 @@ function StepView({
 
     case 'voice':
       return (
-        <figure className="voice">
-          <blockquote className="voice__text">{step.voice.text}</blockquote>
+        <figure
+          className={`voice${setsVertically(languageCode, step.voice.text) ? ' voice--vertical' : ''}`}
+        >
+          {/*
+            * Set top to bottom where the language was first written that way
+            * and the line is short enough to stand as a column. A proverb in
+            * four characters, set vertically beside its seal, is how it would
+            * be hung on a wall; set horizontally it is a caption.
+            */}
+          {setsVertically(languageCode, step.voice.text) ? (
+            /*
+             * Columns built by hand, right to left, one phrase to a column.
+             *
+             * `writing-mode: vertical-rl` is what this should be, and it drew
+             * every character on top of the last. So the line is cut at its
+             * punctuation and each phrase is stacked as blocks — which is also
+             * how a hanging scroll is actually laid out: phrase by phrase,
+             * without the punctuation, read from the right. The full line,
+             * punctuation and all, is what a screen reader is given.
+             */
+            <blockquote className="voice__text" lang={languageCode} aria-label={step.voice.text}>
+              {columnsOf(step.voice.text).map((phrase, column) => (
+                <span key={column} className="voice__column" aria-hidden="true">
+                  {[...phrase].map((character, row) => (
+                    <span key={row}>{character}</span>
+                  ))}
+                </span>
+              ))}
+            </blockquote>
+          ) : (
+            <blockquote className="voice__text" lang={languageCode}>
+              {step.voice.text}
+            </blockquote>
+          )}
           {step.voice.reading ? (
             <span className="voice__reading">{step.voice.reading}</span>
           ) : null}
@@ -644,6 +734,17 @@ function StepView({
               ? `${step.questions.filter((q) => answers[q.id] === q.options.find((o) => o.correct)?.id).length} of ${step.questions.length} right.`
               : 'In the exam’s format, on the construct this chapter taught.'}
           </Caption>
+          {marked ? (
+            <Verdict
+              passed={
+                step.questions.filter((q) => answers[q.id] === q.options.find((o) => o.correct)?.id)
+                  .length /
+                  Math.max(step.questions.length, 1) >=
+                CHAPTER_PASS
+              }
+              languageCode={languageCode}
+            />
+          ) : null}
           {step.questions.map((question) => (
             <CheckQuestion
               key={question.id}
@@ -657,6 +758,31 @@ function StepView({
         </section>
       );
   }
+}
+
+/**
+ * The mark on a paper that has been handed in.
+ *
+ * A seal, pressed onto the corner of the sheet — the pass in red, the other
+ * in plain ink. Decorative, and labelled for anybody who cannot see it; the
+ * count beside it is what carries the information.
+ */
+function Verdict({ passed, languageCode }: { passed: boolean; languageCode: LanguageCode }) {
+  return (
+    <div className={`verdict${passed ? ' verdict--passed' : ''}`}>
+      <Seal size="lg" label={passed ? 'Passed' : 'Not passed'}>
+        {passed ? passSeal(languageCode) : againSeal(languageCode)}
+      </Seal>
+    </div>
+  );
+}
+
+/** A line cut into its phrases, for setting as columns. */
+function columnsOf(text: string): string[] {
+  return text
+    .split(/[，。；、！？,.;!?\s]+/u)
+    .map((phrase) => phrase.trim())
+    .filter(Boolean);
 }
 
 /** The existing grammar exercises, rendered where the lesson reaches one. */
@@ -870,7 +996,7 @@ function CheckQuestion({
   question: ExamQuestion;
   chosen?: string;
   marked: boolean;
-  languageCode: string;
+  languageCode: LanguageCode;
   onChoose: (optionId: string) => void;
 }) {
   return (
