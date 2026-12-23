@@ -27,11 +27,20 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - name: Install
         run: npm ci
+
+      # Known-vulnerable packages in what is actually served. Scoped to the
+      # server and the web app on purpose: the mobile build chain carries
+      # advisories in Expo's own tooling that no version of ours can fix, and a
+      # gate that is always red is a gate nobody reads.
+      - name: Audit what ships
+        run: |
+          npm audit --audit-level=high --workspace @language-srs/server
+          npm audit --audit-level=high --workspace @language-srs/web
 
       # The web build has no tests of its own, but every scheduling decision it
       # renders comes from the core package, and every account it creates goes

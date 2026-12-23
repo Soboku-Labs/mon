@@ -96,7 +96,17 @@ function matchSegments(pattern: string[], actual: string[]): Record<string, stri
   for (const [index, segment] of pattern.entries()) {
     const value = actual[index]!;
     if (segment.startsWith(':')) {
-      params[segment.slice(1)] = decodeURIComponent(value);
+      /*
+       * A malformed escape is the caller's mistake, and has to be reported as
+       * one. `decodeURIComponent` throws on `%E0%A4%A`, and this ran outside
+       * the request's error handling — so the rejection went unhandled, and a
+       * single unauthenticated GET took the whole process down.
+       */
+      try {
+        params[segment.slice(1)] = decodeURIComponent(value);
+      } catch {
+        throw new ApiError(400, 'bad_request', 'That address is not validly encoded.');
+      }
       continue;
     }
     if (segment !== value) return undefined;
