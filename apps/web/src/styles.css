@@ -3015,9 +3015,6 @@ a { color: var(--accent); }
 /* ---- The page itself. ---------------------------------------------------- */
 
 html {
-  /* Room is kept for the scrollbar whether or not there is one, so a screen
-     that grows past the fold does not shift everything sideways by its width. */
-  scrollbar-gutter: stable;
   -webkit-text-size-adjust: 100%;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -3042,4 +3039,432 @@ html {
   ::view-transition-new(*) {
     animation: none !important;
   }
+}
+
+/* ==========================================================================
+   Ink and paper.
+
+   The lesson, restyled. Scoped to `.ink` so that nothing outside the lesson
+   changes until this has been looked at and agreed: a new visual language is
+   easier to judge on the screens people spend their time on than on all of
+   them at once, and much easier to take back.
+
+   The whole idea is three materials. Paper, which is the ground and has a
+   grain. Ink, which is black, soaks in, and is put down in strokes that take
+   time. And the seal, which is the only saturated colour on the page — a
+   seal on a page full of colour is just another colour, so nothing else here
+   is allowed to be red.
+   ========================================================================== */
+
+.ink {
+  --seal: #c23b2e;
+  --seal-ink: color-mix(in srgb, var(--canvas) 94%, white);
+  /* Song and Mincho faces: the printed descendants of the brush. Named for
+     each platform because none of them ships all of them, and ending on a
+     Latin serif so that Vietnamese gets a face of the same character. */
+  --font-brush: 'Songti SC', 'STSong', 'Noto Serif CJK SC', 'Noto Serif SC', 'Source Han Serif SC',
+    'Hiragino Mincho ProN', 'Yu Mincho', 'YuMincho', 'Nanum Myeongjo', 'AppleMyungjo', 'Batang',
+    'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', Georgia, serif;
+
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xl);
+}
+
+.ink-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
+
+/* ---- The paper. ---------------------------------------------------------- */
+
+/*
+  Painted on the body, but only while a lesson is on it — `:has` means it
+  arrives and leaves with the screen and nothing has to remember to take it
+  off. The grain is a turbulence filter in an inline image — a few hundred
+  bytes, no request, and it tiles without a seam.
+*/
+body:has(.ink)::before,
+body:has(.ink)::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+/* Everything real sits above the paper. */
+body:has(.ink) #root { position: relative; z-index: 1; }
+body:has(.ink) .screen { background: transparent; }
+/* The bar across the top carried its own ground, and stood on the paper as a
+   white box. Clear, so the grain runs under it unbroken, and blurred, so
+   that what scrolls beneath it does not show through the title. */
+body:has(.ink) .chrome {
+  background: transparent;
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+body:has(.ink)::before {
+  background-color: color-mix(in srgb, var(--canvas) 86%, #c9a86a);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 .09 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+/* Two washes of thinned ink, one of them barely warm, drifting so slowly that
+   it is only noticed by its absence. Transform only. */
+body:has(.ink)::after {
+  inset: -20%;
+  background:
+    radial-gradient(38% 34% at 78% 18%, color-mix(in srgb, var(--ink) 9%, transparent), transparent 70%),
+    radial-gradient(34% 30% at 14% 84%, color-mix(in srgb, var(--seal) 7%, transparent), transparent 70%);
+  animation: wash 46s ease-in-out infinite alternate;
+}
+@keyframes wash {
+  from { transform: translate3d(-2%, -1%, 0) scale(1); }
+  to   { transform: translate3d(3%, 2%, 0) scale(1.08); }
+}
+
+/* ---- Strokes that are drawn rather than shown. --------------------------- */
+
+@keyframes draw { to { stroke-dashoffset: 0; } }
+
+.enso { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.enso path { stroke: var(--ink); }
+.enso__body {
+  opacity: 0.86;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: draw 1150ms cubic-bezier(0.6, 0.05, 0.25, 1) 120ms forwards;
+}
+/* Where the brush lands it is full; the load runs out a third of the way
+   round. A second, heavier stroke over the start is the only way to taper. */
+.enso__load {
+  opacity: 0.9;
+  stroke-dasharray: 0.3 1;
+  stroke-dashoffset: 0.3;
+  animation: draw 420ms cubic-bezier(0.5, 0, 0.3, 1) 120ms forwards;
+}
+
+.brushrule { display: block; width: 100%; height: 14px; overflow: visible; }
+.brushrule path {
+  stroke: var(--ink);
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: draw 620ms cubic-bezier(0.6, 0.05, 0.25, 1) 260ms forwards;
+}
+
+/* ---- The seal. ----------------------------------------------------------- */
+
+.seal {
+  display: inline-block;
+  background: var(--seal);
+  color: var(--seal-ink);
+  font-family: var(--font-brush);
+  font-weight: 700;
+  line-height: 1.08;
+  border-radius: 5px;
+  filter: url(#ink-seal);
+  /* Never quite square to the page. */
+  --tilt: -5deg;
+  transform: rotate(var(--tilt));
+  animation: stamp 520ms cubic-bezier(0.2, 1.4, 0.4, 1) both;
+  animation-delay: var(--stamp-delay, 0ms);
+  user-select: none;
+}
+.seal__face {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  white-space: nowrap;
+  /* The cut line inside the edge that every carved seal has. */
+  box-shadow: inset 0 0 0 1.5px var(--seal-ink);
+  border-radius: 3px;
+}
+.seal--latin .seal__face { letter-spacing: 0.02em; }
+
+.seal--sm { font-size: 12px; padding: 3px; }
+.seal--sm .seal__face { padding: 4px 3px; }
+.seal--md { font-size: 21px; padding: 5px; }
+.seal--md .seal__face { padding: 9px 6px; }
+.seal--lg { font-size: 30px; padding: 6px; }
+.seal--lg .seal__face { padding: 13px 9px; }
+.seal--latin.seal--md .seal__face { padding: 6px 9px; }
+.seal--latin.seal--lg .seal__face { padding: 9px 14px; }
+
+/*
+  Pressed, not faded in. It comes down from above the page, lands slightly
+  hard, and gives — the overshoot is the paper taking the weight.
+*/
+@keyframes stamp {
+  0%   { opacity: 0; transform: rotate(calc(var(--tilt) - 12deg)) scale(1.9); }
+  55%  { opacity: 1; transform: rotate(var(--tilt)) scale(0.9); }
+  100% { opacity: 1; transform: rotate(var(--tilt)) scale(1); }
+}
+
+/* ---- The chapter: a circle, a character, a seal. ------------------------- */
+
+.ink .chaptermark { gap: var(--space-md); padding-top: var(--space-lg); }
+.ink .chaptermark__count { letter-spacing: 0.22em; }
+
+.chaptermark__stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: min(264px, 70vw);
+  aspect-ratio: 1;
+  margin: var(--space-sm) auto;
+}
+.ink .chaptermark__form {
+  position: relative;
+  font-family: var(--font-brush);
+  font-weight: 700;
+  /* Sized to the circle, and to how many characters have to share it. */
+  font-size: clamp(54px, 17vw, 104px);
+  line-height: 1;
+  white-space: nowrap;
+  /* After the circle has closed round where it will stand. */
+  animation: arrive 620ms var(--ease) 760ms both;
+}
+.chaptermark__stage .seal {
+  position: absolute;
+  right: -6%;
+  bottom: 2%;
+  --stamp-delay: 1320ms;
+}
+.ink .chaptermark__title {
+  font-family: var(--font-brush);
+  font-size: 26px;
+  animation: rise var(--duration-base) var(--ease) 1100ms both;
+}
+
+/* Going back through it: no circle, because a circle is for finished things.
+   A blot of thinned ink instead, and the seal in plain black. */
+.chaptermark__stage--again { aspect-ratio: auto; padding: var(--space-xxl) 0; }
+.chaptermark__stage--again::before {
+  content: '';
+  position: absolute;
+  inset: 12% 8%;
+  border-radius: 46% 54% 58% 42% / 52% 44% 56% 48%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--ink) 16%, transparent), transparent);
+  filter: blur(14px);
+  animation: bleed 900ms var(--ease) both;
+}
+@keyframes bleed { from { opacity: 0; transform: scale(0.5); } }
+.chaptermark__stage--again .seal { background: var(--ink); --stamp-delay: 620ms; --tilt: 4deg; }
+.chaptermark__stage--again .chaptermark__form { animation-delay: 160ms; }
+
+/* ---- Teaching. ----------------------------------------------------------- */
+
+.ink .teach__form {
+  display: inline-flex;
+  flex-direction: column;
+  align-self: flex-start;
+  font-family: var(--font-brush);
+  font-weight: 700;
+  font-size: 68px;
+  line-height: 1.05;
+  /* It was the accent colour. Only the seal is red. */
+  color: var(--ink);
+}
+.ink .teach__title { font-family: var(--font-brush); font-size: 27px; font-weight: 600; line-height: 1.25; }
+
+/* The pattern on a slip of paper, tucked under a red margin line. */
+.ink .teach__pattern {
+  align-self: flex-start;
+  padding: var(--space-sm) var(--space-lg) var(--space-sm) var(--space-md);
+  border-left: 3px solid var(--seal);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--canvas) 60%, white);
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--ink) 10%, transparent), 0 8px 18px -14px color-mix(in srgb, var(--ink) 60%, transparent);
+  font-family: var(--font-brush);
+  font-size: 19px;
+}
+.ink .teach__body { font-size: 16px; line-height: 1.72; max-width: 40em; }
+
+.ink .teach__example {
+  padding: var(--space-md) 0 var(--space-md) var(--space-lg);
+  border-left: 1px solid color-mix(in srgb, var(--ink) 22%, transparent);
+}
+.ink .teach__target { font-family: var(--font-brush); font-size: 27px; line-height: 1.4; }
+.ink .teach__reading { font-style: italic; }
+
+.ink .pitfall {
+  border: none;
+  border-top: 1px solid var(--seal);
+  border-bottom: 1px solid var(--seal);
+  border-radius: 0;
+  background: color-mix(in srgb, var(--seal) 5%, transparent);
+}
+.ink .pitfall__label { color: var(--seal); letter-spacing: 0.2em; }
+
+/* ---- The bar across the top is one long stroke. -------------------------- */
+
+.ink .lesson__chapter { font-family: var(--font-brush); }
+.ink .track { height: 4px; background: color-mix(in srgb, var(--ink) 9%, transparent); overflow: visible; }
+.ink .track__fill {
+  background: var(--ink);
+  /* Blunt where the brush started, drawn out where it left the paper. */
+  border-radius: 2px 100px 100px 2px / 2px 50% 50% 2px;
+}
+
+/* ---- Answers are slips of paper. ----------------------------------------- */
+
+.ink .exam__option {
+  position: relative;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--canvas) 55%, white);
+  border: 1px solid color-mix(in srgb, var(--ink) 14%, transparent);
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--ink) 8%, transparent), 0 10px 18px -16px color-mix(in srgb, var(--ink) 70%, transparent);
+  font-family: var(--font-brush);
+  font-size: 17px;
+}
+.ink .exam__option--chosen {
+  border-color: var(--ink);
+  background: color-mix(in srgb, var(--canvas) 30%, white);
+  box-shadow: inset 0 -3px 0 var(--ink), 0 10px 18px -16px color-mix(in srgb, var(--ink) 70%, transparent);
+}
+
+/* Right is sealed. Wrong is struck through, in one stroke, like a correction. */
+.ink .exam__option--right {
+  border-color: var(--seal);
+  background: color-mix(in srgb, var(--seal) 7%, color-mix(in srgb, var(--canvas) 55%, white));
+}
+.ink .exam__option--right::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  width: 16px;
+  height: 16px;
+  margin-top: -8px;
+  border-radius: 4px;
+  background: var(--seal);
+  filter: url(#ink-seal);
+  --tilt: -8deg;
+  animation: stamp 420ms cubic-bezier(0.2, 1.4, 0.4, 1) 80ms both;
+}
+.ink .exam__option--wrong {
+  color: color-mix(in srgb, var(--ink) 55%, transparent);
+  border-color: color-mix(in srgb, var(--ink) 30%, transparent);
+  background: transparent;
+}
+.ink .exam__option--wrong::after {
+  content: '';
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  top: 50%;
+  height: 2px;
+  background: var(--ink);
+  border-radius: 2px;
+  transform-origin: left center;
+  animation: strike 300ms cubic-bezier(0.6, 0.05, 0.25, 1) both;
+}
+@keyframes strike { from { transform: scaleX(0) rotate(-1.2deg); } to { transform: scaleX(1) rotate(-1.2deg); } }
+
+.ink .exam__text { font-family: var(--font-brush); }
+.ink .exam__q { border-color: color-mix(in srgb, var(--ink) 12%, transparent); }
+
+/* The mark on a handed-in sheet, pressed onto its top corner. */
+/* Pinned to the corner of the sheet it marks. It was a zero-height row that
+   was meant to sit at the right and instead centred itself over the progress
+   bar — a stamp on the furniture rather than on the paper. */
+.ink .teach { position: relative; }
+.verdict {
+  position: absolute;
+  top: -6px;
+  right: 6px;
+  z-index: 2;
+  pointer-events: none;
+}
+.verdict .seal { --stamp-delay: 180ms; --tilt: 7deg; background: var(--ink); }
+.verdict--passed .seal { background: var(--seal); }
+
+/* ---- A card from the deck is an actual card. ----------------------------- */
+
+.ink .lessoncard {
+  align-items: center;
+  text-align: center;
+  padding: var(--space-xxl) var(--space-xl);
+  border: none;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--canvas) 45%, white);
+  box-shadow:
+    0 1px 0 color-mix(in srgb, var(--ink) 12%, transparent),
+    0 26px 40px -30px color-mix(in srgb, var(--ink) 80%, transparent);
+  /* Put down by hand. */
+  transform: rotate(-0.7deg);
+  animation: deal 420ms var(--spring, var(--ease)) both;
+}
+.ink .lessoncard__target { font-family: var(--font-brush); font-weight: 700; font-size: 64px; line-height: 1.15; }
+.ink .lessoncard__meaning { font-family: var(--font-brush); font-size: 19px; }
+
+/* ---- A line from the language. ------------------------------------------- */
+
+.ink .voice__text { font-family: var(--font-brush); font-weight: 700; font-size: 34px; }
+.ink .voice__who { font-family: var(--font-brush); }
+.ink .voice::before {
+  content: '';
+  width: 28px;
+  height: 3px;
+  background: var(--seal);
+  margin-bottom: var(--space-md);
+  animation: rise 500ms var(--ease) both;
+}
+
+/* Set in columns, the way it would hang: right to left, a phrase to each.
+   The columns are unrolled one after another, as a scroll is. */
+.ink .voice--vertical .voice__text {
+  display: flex;
+  flex-direction: row-reverse;
+  justify-content: center;
+  align-items: flex-start;
+  gap: var(--space-xl);
+  padding: var(--space-md) var(--space-xl);
+  border-right: 2px solid var(--seal);
+  font-size: 40px;
+  line-height: 1.32;
+}
+.voice__column {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  clip-path: inset(0 0 100% 0);
+  animation: unroll 900ms cubic-bezier(0.5, 0, 0.2, 1) forwards;
+}
+.voice__column:nth-child(1) { animation-delay: 200ms; }
+.voice__column:nth-child(2) { animation-delay: 700ms; }
+.voice__column:nth-child(3) { animation-delay: 1200ms; }
+.voice__column:nth-child(n + 4) { animation-delay: 1700ms; }
+@keyframes unroll { to { clip-path: inset(0 0 0 0); } }
+.ink .voice--vertical .voice__reading { animation-delay: 1900ms; }
+.ink .voice--vertical .voice__translation { animation-delay: 2050ms; }
+.ink .voice--vertical .voice__who { animation-delay: 2250ms; }
+
+/* ---- The end of a sitting. ----------------------------------------------- */
+
+.ink__finish {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 190px;
+  aspect-ratio: 1;
+  margin: var(--space-lg) auto 0;
+}
+.ink__finish .seal { --stamp-delay: 1050ms; --tilt: -6deg; }
+.ink--end h1 { font-family: var(--font-brush); text-align: center; }
+
+/* ---- The button is a block of ink. --------------------------------------- */
+
+.ink .button {
+  border-radius: 4px;
+  letter-spacing: 0.04em;
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--ink) 24%, transparent);
+}
+@media (hover: hover) {
+  /* Ink spreads a little where it is pressed. */
+  .ink .button:not(:disabled):hover { box-shadow: 0 0 0 4px color-mix(in srgb, var(--ink) 14%, transparent); }
+}
+
+.ink h1, .ink h2 { font-family: var(--font-brush); }
+
+@media (max-width: 520px) {
+  .ink .teach__form { font-size: 56px; }
+  .ink .lessoncard__target { font-size: 52px; }
+  .ink .voice--vertical .voice__text { font-size: 30px; gap: var(--space-lg); }
 }
