@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useMemo } from 'react';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, type ImageStyle, type TextStyle, type ViewStyle } from 'react-native';
 import {
   getCardKindColors,
   getLanguageTheme,
@@ -57,7 +57,10 @@ export function useTheme(): ResolvedTheme {
  * styles once rather than on every render — and screens keep writing ordinary
  * stylesheets instead of scattering inline colour objects through their JSX.
  */
-export function useThemedStyles<T extends StyleSheet.NamedStyles<T>>(
+/** A map of named styles. React Native 0.88 stopped exporting its own name for this. */
+type NamedStyles = Record<string, ViewStyle | TextStyle | ImageStyle>;
+
+export function useThemedStyles<T extends NamedStyles>(
   factory: (theme: ResolvedTheme) => T,
 ): T {
   const theme = useTheme();

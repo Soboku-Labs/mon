@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 
 /**
  * The router.
@@ -37,14 +38,45 @@ function currentPath(): string {
   return path.startsWith('/') ? path : `/${path}`;
 }
 
+/**
+ * Change screens as one continuous movement rather than a cut.
+ *
+ * Every route change used to be instantaneous: the old screen vanished and the
+ * new one was simply there, with each block then rising in on its own. The
+ * rise was doing the work of a transition without there being one, and on a
+ * fast machine the cut underneath it read as a flicker.
+ *
+ * The browser's view transition snapshots the old screen, lets React commit
+ * the new one, and cross-fades between them — so the change is one gesture.
+ * `flushSync` is what makes that possible: the callback has to have finished
+ * updating the DOM by the time it returns, and a normal state update has not.
+ *
+ * Where the API is missing, or the learner has asked for less motion, the
+ * update simply happens, exactly as it did before. Nothing depends on it.
+ */
+function withTransition(update: () => void): void {
+  const start = (document as Document & {
+    startViewTransition?: (callback: () => void) => unknown;
+  }).startViewTransition;
+
+  const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  if (!start || calm) {
+    update();
+    return;
+  }
+  start.call(document, () => flushSync(update));
+}
+
 export function RouterProvider({ children }: { children: ReactNode }) {
   const [path, setPath] = useState(currentPath);
   const [search, setSearch] = useState(() => window.location.search);
 
   useEffect(() => {
     const onPop = () => {
-      setPath(currentPath());
-      setSearch(window.location.search);
+      withTransition(() => {
+        setPath(currentPath());
+        setSearch(window.location.search);
+      });
     };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
@@ -57,11 +89,14 @@ export function RouterProvider({ children }: { children: ReactNode }) {
     if (options.replace) window.history.replaceState({}, '', url);
     else window.history.pushState({}, '', url);
 
-    setPath(nextPath);
-    setSearch(nextSearch ? `?${nextSearch}` : '');
-    // A new screen starts at the top. Without this, opening a word from halfway
-    // down the deck list lands you halfway down the word.
-    window.scrollTo(0, 0);
+    withTransition(() => {
+      setPath(nextPath);
+      setSearch(nextSearch ? `?${nextSearch}` : '');
+      // A new screen starts at the top. Without this, opening a word from
+      // halfway down the deck list lands you halfway down the word. Inside the
+      // transition, so the old screen is not seen jumping before it fades.
+      window.scrollTo(0, 0);
+    });
   }, []);
 
   const value = useMemo<RouterValue>(

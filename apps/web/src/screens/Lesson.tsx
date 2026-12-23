@@ -399,7 +399,16 @@ export function Lesson() {
         <ProgressBar value={Math.min(done / Math.max(plan.total, 1), 1)} />
       </Rise>
 
-      <Rise index={1}>
+      {/*
+        * Keyed on the step, so each one arrives.
+        *
+        * Without a key React reuses this element from one step to the next,
+        * and the rise — which runs when an element is created — ran once for
+        * the whole session. Forty screens changed by having their contents
+        * swapped in place, which reads as the page glitching rather than as
+        * moving on.
+        */}
+      <Rise index={1} key={`step-${index}`} className="step">
         <StepView
           step={step}
           revealed={revealed}

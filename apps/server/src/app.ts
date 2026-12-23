@@ -9,6 +9,7 @@ import {
   type TutorContext,
 } from '@language-srs/core';
 import { bearerFrom } from './crypto/tokens.ts';
+import { RateLimiter, clientKey } from './http/limit.ts';
 import { ApiError } from './http/errors.ts';
 import { Router, readJsonBody, type RouteContext, type RouteResult } from './http/router.ts';
 import { AuthService, toPublicUser } from './services/auth.ts';
@@ -44,6 +45,15 @@ export interface AppOptions {
   /** Body limits, in bytes. State sync legitimately carries an account. */
   maxBodyBytes?: { default: number; state: number };
   authOptions?: { maxFailedAttempts?: number; lockoutMinutes?: number };
+  /**
+   * Requests per caller per minute, before a 429.
+   *
+   * `auth` covers registering and signing in, which each cost a full scrypt
+   * derivation and are open to anybody; `all` is the ceiling on everything.
+   */
+  rateLimits?: { auth: number; all: number };
+  /** Whether a proxy in front of this server may be believed about addresses. */
+  trustProxy?: boolean;
   /**
    * The teacher's model.
    *
@@ -369,10 +379,58 @@ export function createApp(options: AppOptions): Server {
     };
   });
 
-  return createServer((request, response) => {
-    void handle(request, response, router, limits, allowedOrigins);
+  const rates = options.rateLimits ?? { auth: 20, all: 600 };
+  const guard: Guard = {
+    auth: new RateLimiter({ limit: rates.auth, windowMs: 60_000 }),
+    all: new RateLimiter({ limit: rates.all, windowMs: 60_000 }),
+    trustProxy: options.trustProxy ?? false,
+  };
+
+  const server = createServer((request, response) => {
+    /*
+     * The last line of defence, and it has to exist.
+     *
+     * `handle` is async and was called with `void`, so anything it threw
+     * outside its own try block became an unhandled rejection — which Node
+     * treats as fatal. One malformed URL was enough to stop the server for
+     * everybody. Nothing should reach here now; if something does, it costs
+     * one request a 500 rather than every learner their session.
+     */
+    handle(request, response, router, limits, allowedOrigins, guard).catch((error) => {
+      console.error('[api] escaped the handler', error);
+      if (!response.headersSent) {
+        send(response, 500, { error: 'server_error', message: 'Something went wrong.' });
+      } else {
+        response.destroy();
+      }
+    });
   });
+
+  /*
+   * Timeouts, said out loud rather than inherited.
+   *
+   * A connection that opens and then says nothing, or sends a header a minute,
+   * holds a socket for as long as the server lets it. Node's defaults are
+   * generous because they have to suit everything; this serves small JSON
+   * bodies and can afford to be impatient.
+   */
+  server.headersTimeout = 15_000;
+  server.requestTimeout = 60_000;
+  server.keepAliveTimeout = 10_000;
+  server.maxHeadersCount = 64;
+  server.maxConnections = 2_000;
+
+  return server;
 }
+
+interface Guard {
+  auth: RateLimiter;
+  all: RateLimiter;
+  trustProxy: boolean;
+}
+
+/** Registering and signing in: open to anybody, and a scrypt each. */
+const AUTH_PATHS = new Set(['/auth/register', '/auth/login']);
 
 async function handle(
   request: IncomingMessage,
@@ -380,7 +438,26 @@ async function handle(
   router: Router,
   limits: { default: number; state: number },
   allowedOrigins: string[],
+  guard: Guard,
 ): Promise<void> {
+  /*
+   * What a browser is told about every response, whatever it is.
+   *
+   * This is a JSON API and nothing it serves should ever be rendered, framed,
+   * sniffed into another type or allowed to load anything. Saying so costs
+   * five headers and turns a whole class of "what if a response is somehow
+   * shown as a page" into nothing.
+   */
+  response.setHeader('X-Content-Type-Options', 'nosniff');
+  response.setHeader('X-Frame-Options', 'DENY');
+  response.setHeader('Referrer-Policy', 'no-referrer');
+  response.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'");
+  response.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+  response.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  // Only meaningful over TLS, and harmless otherwise: a browser ignores it on
+  // plain HTTP, so it can be sent without knowing what is in front of us.
+  response.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+
   const origin = request.headers.origin;
   const allowOrigin = allowedOrigins.includes('*')
     ? '*'
@@ -404,24 +481,57 @@ async function handle(
     return;
   }
 
-  const url = new URL(request.url ?? '/', 'http://localhost');
-  const matched = router.match(request.method ?? 'GET', url.pathname);
-
-  if (matched === undefined) {
-    send(response, 404, { error: 'not_found', message: 'No such endpoint.' });
-    return;
-  }
-  if (matched === 'method-not-allowed') {
-    send(response, 405, { error: 'bad_request', message: 'That endpoint does not accept this method.' });
-    return;
-  }
-
   try {
+    /*
+     * Everything from here is inside the try, including reading the address.
+     * Parsing a URL and decoding a path are both things a caller can make
+     * throw, and both used to happen above it.
+     */
+    let url: URL;
+    try {
+      url = new URL(request.url ?? '/', 'http://localhost');
+    } catch {
+      throw new ApiError(400, 'bad_request', 'That address could not be read.');
+    }
+
+    const caller = clientKey(request, guard.trustProxy);
+    const taken = AUTH_PATHS.has(url.pathname) ? guard.auth.take(`auth:${caller}`) : guard.all.take(caller);
+    if (!taken.allowed) {
+      response.setHeader('Retry-After', String(taken.retryAfterSeconds));
+      throw new ApiError(429, 'rate_limited', 'Too many requests. Wait a moment and try again.');
+    }
+
+    const matched = router.match(request.method ?? 'GET', url.pathname);
+
+    if (matched === undefined) {
+      send(response, 404, { error: 'not_found', message: 'No such endpoint.' });
+      return;
+    }
+    if (matched === 'method-not-allowed') {
+      send(response, 405, { error: 'bad_request', message: 'That endpoint does not accept this method.' });
+      return;
+    }
+
+    const bodiless = request.method === 'GET' || request.method === 'DELETE';
+
+    /*
+     * A body has to say it is JSON.
+     *
+     * A browser will send `text/plain` across origins without asking first —
+     * it is one of the few types exempt from a preflight — so a page on any
+     * site could post to this API from a visitor's browser. Bearer tokens mean
+     * it could not act as them, but it could still sign in, register and spend
+     * the rate limit from their address. Requiring the type forces the
+     * preflight, and the preflight is where the origin list is enforced.
+     */
+    const declared = (request.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase();
+    const hasBody = Number(request.headers['content-length'] ?? 0) > 0 || 'transfer-encoding' in request.headers;
+    if (!bodiless && hasBody && declared !== 'application/json') {
+      throw new ApiError(415, 'bad_request', 'Send the body as application/json.');
+    }
+
     const limit = url.pathname === '/state' ? limits.state : limits.default;
-    const body =
-      request.method === 'GET' || request.method === 'DELETE'
-        ? undefined
-        : await readJsonBody(request, limit);
+    const body = bodiless ? undefined : await readJsonBody(request, limit);
 
     const result: RouteResult = await matched.handler({
       request,

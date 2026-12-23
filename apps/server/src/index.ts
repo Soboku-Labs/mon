@@ -147,13 +147,27 @@ const grammar = new GrammarService({
 });
 await grammar.load();
 
-const app = createApp({ store, vocabulary, allowedOrigins, tutor, origins, grammar });
+/*
+ * Whether to believe a proxy about who is calling.
+ *
+ * Off unless asked for. `X-Forwarded-For` is a header and a header is whatever
+ * the caller typed, so trusting it by default would let anybody reset their
+ * own rate limit by sending a different number each time. Behind a real proxy
+ * (Fly, Render, nginx) set TRUST_PROXY=1, or every learner shares one limit.
+ */
+const trustProxy = ['1', 'true'].includes((process.env.TRUST_PROXY ?? '').toLowerCase());
+
+const app = createApp({ store, vocabulary, allowedOrigins, tutor, origins, grammar, trustProxy });
 
 app.listen(port, () => {
   console.log(`[api] listening on http://localhost:${port}`);
   console.log(`[api] accounts in ${dataDir === 'memory' ? 'memory (nothing is kept)' : dataDir}`);
   console.log(`[api] vocabulary from ${vocabDir}`);
   console.log(`[api] teacher ${tutor.describe}`);
+  console.log(`[api] proxy addresses ${trustProxy ? 'trusted (TRUST_PROXY)' : 'not trusted'}`);
+  if (allowedOrigins.includes('*') && process.env.NODE_ENV === 'production') {
+    console.warn('[api] ALLOWED_ORIGINS is * in production. Set it to the origin the app is served from.');
+  }
   console.log(`[api] word origins ${origins.size} cached, grammar ${grammar.size} levels`);
 
   if (demoLoginRequested()) {

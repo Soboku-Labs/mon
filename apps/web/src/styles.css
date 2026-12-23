@@ -2838,3 +2838,208 @@ a { color: var(--accent); }
 }
 .match + .match { border-top: 1px solid var(--line); }
 .match .exam__options { gap: var(--space-xs); }
+
+/* ==========================================================================
+   Motion, for everything that had none.
+
+   The app had a motion system — tokens, an expo-out curve, a rise on entry, a
+   global rule that stops all of it under prefers-reduced-motion — and then
+   several rounds of new screens were built without using any of it. Lesson
+   steps, exam options, tiles, awards, the word list, the quotation, the
+   chapter marker: counted, eighteen components with no transition at all.
+   They changed state by snapping, next to older components that eased.
+
+   Three rules hold throughout.
+
+   Only `transform` and `opacity` move. Both are handled by the compositor,
+   so nothing here causes layout, and a long list stays smooth on a phone.
+
+   Everything is short. A transition that makes somebody wait is worse than
+   none; these acknowledge an action, they do not perform one.
+
+   Nothing depends on it. The reduced-motion rule earlier in this file sets
+   every duration to a millisecond, and every state below is still reached.
+   ========================================================================== */
+
+/* ---- Changing screens: one cross-fade instead of a cut. ------------------ */
+
+@keyframes screen-out { to { opacity: 0; transform: translateY(-6px); } }
+@keyframes screen-in  { from { opacity: 0; transform: translateY(10px); } }
+
+::view-transition-old(root) {
+  animation: screen-out 140ms var(--ease-move) both;
+}
+::view-transition-new(root) {
+  animation: screen-in var(--duration-base) var(--ease) both;
+}
+
+/* The bar across the top belongs to every screen, so it should not fade out
+   and back in on the way to the next one. Named, it is carried across. */
+.chrome { view-transition-name: chrome; }
+::view-transition-group(chrome) { animation-duration: var(--duration-base); }
+
+/* ---- Anything pressable answers the press. ------------------------------- */
+
+.button,
+.link,
+.mode,
+.exam__option,
+.exam__play,
+.ask__suggestion,
+.offer,
+.stepper__button,
+.word,
+.level,
+.award {
+  transition:
+    transform var(--duration-instant) var(--ease),
+    background-color var(--duration-base) var(--ease),
+    border-color var(--duration-base) var(--ease),
+    box-shadow var(--duration-base) var(--ease),
+    color var(--duration-instant) var(--ease),
+    opacity var(--duration-base) var(--ease);
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (hover: hover) {
+  /* Hover only where there is a pointer that can hover. On a touchscreen the
+     state sticks after a tap and the last thing pressed stays lit. */
+  .mode:hover,
+  .word:hover,
+  .level:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 10px 24px -18px color-mix(in srgb, var(--ink) 55%, transparent);
+  }
+  .exam__option:not(:disabled):hover,
+  .ask__suggestion:hover,
+  .offer:hover {
+    border-color: color-mix(in srgb, var(--ink) 34%, var(--line));
+    transform: translateY(-1px);
+  }
+  .button:not(:disabled):hover { transform: translateY(-1px); }
+}
+
+.button:not(:disabled):active,
+.mode:active,
+.exam__option:not(:disabled):active,
+.ask__suggestion:active,
+.offer:active,
+.stepper__button:active,
+.word:active,
+.level:active {
+  transform: scale(0.985);
+  transition-duration: 60ms;
+}
+
+/* A visible ring for the keyboard, and only for the keyboard. */
+.button:focus-visible,
+.link:focus-visible,
+.mode:focus-visible,
+.exam__option:focus-visible,
+.exam__play:focus-visible,
+.ask__suggestion:focus-visible,
+.offer:focus-visible,
+.stepper__button:focus-visible,
+.word:focus-visible,
+.level:focus-visible {
+  outline: 2px solid var(--accent, var(--ink));
+  outline-offset: 3px;
+}
+
+/* ---- An answer lands. ---------------------------------------------------- */
+
+@keyframes settle {
+  0%   { transform: scale(0.97); }
+  60%  { transform: scale(1.015); }
+  100% { transform: scale(1); }
+}
+@keyframes refuse {
+  0%, 100% { transform: translateX(0); }
+  25%      { transform: translateX(-5px); }
+  75%      { transform: translateX(4px); }
+}
+
+/* Right settles into place; wrong shakes its head once. Small, and over in a
+   quarter of a second — the colour carries the meaning, this only confirms
+   that the press was the thing that caused it. */
+.exam__option--right  { animation: settle 320ms var(--ease) both; }
+.exam__option--wrong  { animation: refuse 260ms var(--ease-move) both; }
+.exam__option--chosen {
+  border-color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 6%, var(--surface));
+}
+
+/* ---- A lesson step arrives; its parts follow. ---------------------------- */
+
+.step > * > * { animation: rise var(--duration-base) var(--ease) both; }
+.step > * > *:nth-child(2) { animation-delay: 45ms; }
+.step > * > *:nth-child(3) { animation-delay: 90ms; }
+.step > * > *:nth-child(4) { animation-delay: 135ms; }
+.step > * > *:nth-child(n + 5) { animation-delay: 180ms; }
+
+/* The form on a chapter marker is the one large thing on the screen, so it
+   is the one thing allowed to arrive with a little weight. */
+@keyframes arrive {
+  from { opacity: 0; transform: scale(0.9); filter: blur(6px); }
+  to   { opacity: 1; transform: scale(1); filter: blur(0); }
+}
+.chaptermark__form { animation: arrive 560ms var(--ease) both; animation-delay: 60ms; }
+
+/* A quotation is read, so it is given time: the line first, then who said it. */
+.voice__text        { animation: rise 620ms var(--ease) both; }
+.voice__reading     { animation: rise 620ms var(--ease) both; animation-delay: 140ms; }
+.voice__translation { animation: rise 620ms var(--ease) both; animation-delay: 240ms; }
+.voice__who         { animation: rise 620ms var(--ease) both; animation-delay: 380ms; }
+
+/* A revealed card: the answer comes up from under the question. */
+.lessoncard > * { animation: rise var(--duration-base) var(--ease) both; }
+
+/* ---- Lists come in as a list, not as a block. ---------------------------- */
+
+.awards > *,
+.words > * {
+  animation: rise var(--duration-base) var(--ease) both;
+}
+.awards > *:nth-child(-n + 12),
+.words > *:nth-child(-n + 12) {
+  animation-delay: calc(var(--i, 0) * 1ms);
+}
+.awards > *:nth-child(1), .words > *:nth-child(1) { --i: 0; }
+.awards > *:nth-child(2), .words > *:nth-child(2) { --i: 30; }
+.awards > *:nth-child(3), .words > *:nth-child(3) { --i: 60; }
+.awards > *:nth-child(4), .words > *:nth-child(4) { --i: 90; }
+.awards > *:nth-child(5), .words > *:nth-child(5) { --i: 120; }
+.awards > *:nth-child(6), .words > *:nth-child(6) { --i: 150; }
+.awards > *:nth-child(n + 7), .words > *:nth-child(n + 7) { --i: 180; }
+
+/* ---- The page itself. ---------------------------------------------------- */
+
+html {
+  /* Room is kept for the scrollbar whether or not there is one, so a screen
+     that grows past the fold does not shift everything sideways by its width. */
+  scrollbar-gutter: stable;
+  -webkit-text-size-adjust: 100%;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html { scroll-behavior: smooth; }
+}
+
+/* Selection in the app's own ink rather than the system blue. */
+::selection {
+  background: color-mix(in srgb, var(--accent, var(--ink)) 22%, transparent);
+  color: inherit;
+}
+
+/* Belt and braces for the view transition, which the global rule above does
+   not reach: its pseudo-elements are not descendants of anything. */
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
