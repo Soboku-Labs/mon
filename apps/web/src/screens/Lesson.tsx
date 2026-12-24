@@ -39,6 +39,7 @@ import {
   Seal,
   setsVertically,
 } from '../components/Ink';
+import { InkScene } from '../components/InkScene';
 
 /**
  * A session, which a chapter starts rather than is.
@@ -242,6 +243,9 @@ export function Lesson() {
       <Screen>
         <div className="ink ink--end">
         <InkDefs />
+        {/* The sun has cleared the ridge. Petals only when there is something
+            to mark — a sitting with work left to redo is not a celebration. */}
+        <InkScene progress={1} petals={missed.length === 0 ? 16 : 0} />
         {/*
           * The seal goes on last, and only on finished work.
           *
@@ -420,6 +424,15 @@ export function Lesson() {
     <Screen>
       <div className={`ink ink--${step.kind}`}>
       <InkDefs />
+      {/*
+        * A few petals at the pauses and none while there is reading to do.
+        * Something moving in the corner of the eye is a cost during an
+        * explanation and a pleasure between two of them.
+        */}
+      <InkScene
+        progress={done / Math.max(plan.total, 1)}
+        petals={step.kind === 'voice' ? 9 : step.kind === 'chapter' ? 4 : 0}
+      />
       <Rise index={0}>
         <div className="lesson__bar">
           {/* The marker says the title in full underneath; twice is noise. */}

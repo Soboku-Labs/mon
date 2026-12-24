@@ -3428,13 +3428,15 @@ body:has(.ink)::after {
   animation: unroll 900ms cubic-bezier(0.5, 0, 0.2, 1) forwards;
 }
 .voice__column:nth-child(1) { animation-delay: 200ms; }
-.voice__column:nth-child(2) { animation-delay: 700ms; }
-.voice__column:nth-child(3) { animation-delay: 1200ms; }
-.voice__column:nth-child(n + 4) { animation-delay: 1700ms; }
+.voice__column:nth-child(2) { animation-delay: 560ms; }
+.voice__column:nth-child(3) { animation-delay: 920ms; }
+.voice__column:nth-child(n + 4) { animation-delay: 1280ms; }
 @keyframes unroll { to { clip-path: inset(0 0 0 0); } }
-.ink .voice--vertical .voice__reading { animation-delay: 1900ms; }
-.ink .voice--vertical .voice__translation { animation-delay: 2050ms; }
-.ink .voice--vertical .voice__who { animation-delay: 2250ms; }
+/* Following the columns closely: the first timings left the name of whoever
+   said it arriving two seconds after the line, by which time it had been read. */
+.ink .voice--vertical .voice__reading { animation-delay: 1250ms; }
+.ink .voice--vertical .voice__translation { animation-delay: 1380ms; }
+.ink .voice--vertical .voice__who { animation-delay: 1540ms; }
 
 /* ---- The end of a sitting. ----------------------------------------------- */
 
@@ -3467,4 +3469,250 @@ body:has(.ink)::after {
   .ink .teach__form { font-size: 56px; }
   .ink .lessoncard__target { font-size: 52px; }
   .ink .voice--vertical .voice__text { font-size: 30px; gap: var(--space-lg); }
+}
+
+/* ==========================================================================
+   Ink and paper, in depth.
+
+   The first pass put the right objects on a flat ground. A painting in this
+   tradition is built in distances — a near bank dark and sharp, a far ridge
+   barely there, and mist between them, which is paper left alone. So the
+   lesson now has planes: the paper, a landscape in three distances, the sheet
+   the work is written on, and the seals pressed onto that. Each plane moves
+   by a different amount when the pointer does, and that difference is the
+   only cue a flat screen has for depth.
+
+   Everything that moves here moves by `transform` or `opacity`. The blurs are
+   on layers whose pixels never change, so they are rasterised once and then
+   only slid about.
+   ========================================================================== */
+
+.inkscene {
+  --px: 0;
+  --py: 0;
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  color: var(--ink);
+}
+.inkscene__defs { position: absolute; }
+
+/* ---- The sun: where the sitting has got to. ------------------------------ */
+
+.inkscene__sun {
+  position: absolute;
+  left: 68%;
+  bottom: 12vh;
+  width: clamp(110px, 15vw, 200px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle at 42% 40%, color-mix(in srgb, var(--seal) 88%, white), var(--seal) 70%);
+  opacity: 0.5;
+  /* From under the ridge to well clear of it. Slow, and eased at both ends:
+     it should be noticed afterwards, not watched. */
+  transform: translate3d(calc(var(--px) * -8px), calc((0.3 - var(--sun) * 0.95) * 100% + var(--py) * -5px), 0);
+  transition: transform 1600ms cubic-bezier(0.4, 0, 0.2, 1);
+  filter: blur(0.6px);
+}
+
+/* ---- Three distances. ---------------------------------------------------- */
+
+.inkscene__ridge {
+  position: absolute;
+  left: -6%;
+  bottom: 0;
+  width: 112%;
+  will-change: transform;
+  animation: settle-in 1800ms var(--ease) both;
+}
+/* Atmospheric perspective, which is the whole trick: further is paler,
+   softer, and moves less. */
+.inkscene__ground { fill: color-mix(in srgb, var(--canvas) 88%, #c9a86a); }
+.inkscene__ridge--far .inkscene__wash { opacity: 0.12; }
+.inkscene__ridge--mid .inkscene__wash { opacity: 0.2; }
+.inkscene__ridge--near .inkscene__wash { opacity: 0.34; }
+.inkscene__ridge--far {
+  height: 46vh;
+  filter: blur(3px);
+  transform: translate3d(calc(var(--px) * -6px), calc(var(--py) * -3px), 0);
+  animation-delay: 0ms;
+}
+.inkscene__ridge--mid {
+  height: 36vh;
+  filter: blur(1.4px);
+  transform: translate3d(calc(var(--px) * -14px), calc(var(--py) * -6px), 0);
+  animation-delay: 140ms;
+}
+.inkscene__ridge--near {
+  height: 25vh;
+  transform: translate3d(calc(var(--px) * -28px), calc(var(--py) * -10px), 0);
+  animation-delay: 280ms;
+}
+/* `transform` is taken by the parallax, so the entrance is opacity alone. */
+@keyframes settle-in { from { opacity: 0; } }
+
+/* ---- Mist: paper that was left alone. ------------------------------------ */
+
+.inkscene__mist {
+  position: absolute;
+  left: -30%;
+  width: 160%;
+  height: 22vh;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--canvas) 92%, white), transparent);
+  filter: blur(18px);
+  will-change: transform;
+}
+.inkscene__mist--one { bottom: 14vh; opacity: 0.9; animation: mist 64s ease-in-out infinite alternate; }
+.inkscene__mist--two { bottom: 2vh; opacity: 0.75; animation: mist 88s ease-in-out infinite alternate-reverse; }
+@keyframes mist {
+  from { transform: translate3d(-7%, 0, 0) scaleY(1); }
+  to   { transform: translate3d(7%, -6%, 0) scaleY(1.18); }
+}
+
+/* ---- Petals, at the pauses. ---------------------------------------------- */
+
+.inkscene__petal {
+  position: absolute;
+  top: -5vh;
+  /* A plum petal: round, with the base pinched. */
+  border-radius: 80% 10% 80% 50%;
+  background: color-mix(in srgb, var(--seal) 62%, white);
+  opacity: 0;
+  will-change: transform;
+  animation-name: petal;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+@keyframes petal {
+  0%   { opacity: 0;    transform: translate3d(0, 0, 0) rotate(var(--turn)); }
+  8%   { opacity: 0.78; }
+  50%  { transform: translate3d(var(--sway), 52vh, 0) rotate(calc(var(--turn) + 200deg)); }
+  92%  { opacity: 0.6; }
+  100% { opacity: 0;    transform: translate3d(calc(var(--sway) * -0.4), 108vh, 0) rotate(calc(var(--turn) + 430deg)); }
+}
+
+/* ---- The sheet the work is written on. ----------------------------------- */
+
+/*
+  A plane of its own, between the landscape and the seals. Reading over a
+  drawing of mountains is harder than reading over paper, so anything with
+  prose on it gets a sheet — translucent enough that the distance is still
+  felt behind it, opaque enough that the text does not have to compete.
+*/
+.ink .step > .teach,
+.ink .step > .pitfall {
+  padding: var(--space-xl);
+  border-radius: 6px;
+  background: color-mix(in srgb, color-mix(in srgb, var(--canvas) 70%, white) 82%, transparent);
+  -webkit-backdrop-filter: blur(10px) saturate(1.05);
+  backdrop-filter: blur(10px) saturate(1.05);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--ink) 7%, transparent),
+    0 1px 0 color-mix(in srgb, white 60%, transparent) inset,
+    0 30px 60px -44px color-mix(in srgb, var(--ink) 90%, transparent);
+}
+.ink .step > .pitfall { border-top: none; border-bottom: none; border-left: 3px solid var(--seal); }
+
+/* The seals and the result stand a little proud of the sheet. */
+.verdict .seal,
+.chaptermark__stage .seal,
+.ink__finish .seal {
+  box-shadow: 0 14px 22px -14px color-mix(in srgb, var(--ink) 80%, transparent);
+}
+
+/* ---- The character is brushed on, not faded in. -------------------------- */
+
+/*
+  A soft-edged mask swept across the glyph from the upper left, the way a
+  stroke is laid. The earlier blur-and-scale said "appearing"; this says
+  "being written", which is the right verb for a character.
+*/
+.ink .chaptermark__form {
+  -webkit-mask-image: linear-gradient(115deg, #000 42%, transparent 58%);
+  mask-image: linear-gradient(115deg, #000 42%, transparent 58%);
+  -webkit-mask-size: 320% 100%;
+  mask-size: 320% 100%;
+  -webkit-mask-position: 100% 0;
+  mask-position: 100% 0;
+  animation: brush-on 900ms cubic-bezier(0.5, 0, 0.2, 1) 760ms forwards;
+}
+@keyframes brush-on {
+  to { -webkit-mask-position: 0 0; mask-position: 0 0; }
+}
+.chaptermark__stage--again .chaptermark__form { animation-delay: 160ms; }
+
+/* A halo of thinned ink under the circle, as if the paper were still wet. */
+.chaptermark__stage::before {
+  content: '';
+  position: absolute;
+  inset: -14%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--ink) 10%, transparent), transparent 72%);
+  animation: bleed 1600ms var(--ease) 200ms both;
+  pointer-events: none;
+}
+
+/* ---- Ink where it is pressed. -------------------------------------------- */
+
+.ink .button,
+.ink .exam__option { overflow: hidden; isolation: isolate; }
+
+.ink .button::before,
+.ink .exam__option::before {
+  content: '';
+  position: absolute;
+  left: var(--ix, 50%);
+  top: var(--iy, 50%);
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+.ink .button[data-inked]::before,
+.ink .exam__option[data-inked]::before {
+  animation: ink-spread 620ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+@keyframes ink-spread {
+  0%   { opacity: 0.22; transform: scale(0); }
+  100% { opacity: 0;    transform: scale(46); }
+}
+.ink .button { position: relative; }
+
+/* ---- Slips lift toward you. ---------------------------------------------- */
+
+@media (hover: hover) {
+  .ink .exam__option:not(:disabled):hover {
+    transform: translateY(-3px) rotate(-0.4deg);
+    box-shadow:
+      0 1px 0 color-mix(in srgb, var(--ink) 8%, transparent),
+      0 22px 30px -20px color-mix(in srgb, var(--ink) 75%, transparent);
+  }
+  .ink .lessoncard:hover { transform: rotate(-0.2deg) translateY(-3px); }
+}
+.ink .lessoncard { transition: transform var(--duration-base) var(--ease); }
+
+/* ---- Stillness, when it is asked for. ------------------------------------ */
+
+@media (prefers-reduced-motion: reduce) {
+  /* The global rule shortens every animation; these are the things it cannot
+     reach because they were never animations — a mask that starts hidden, and
+     petals that start above the screen. */
+  .ink .chaptermark__form { -webkit-mask-image: none; mask-image: none; }
+  .inkscene__petal { display: none; }
+  .inkscene__sun { transition: none; }
+}
+
+@media (max-width: 520px) {
+  .ink .step > .teach,
+  .ink .step > .pitfall { padding: var(--space-lg); }
+  .inkscene__ridge--near { height: 18vh; }
+  .inkscene__ridge--mid { height: 26vh; }
+  .inkscene__ridge--far { height: 34vh; }
 }
