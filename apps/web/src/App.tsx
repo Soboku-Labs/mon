@@ -253,7 +253,7 @@ function Redirect({ to }: { to: string }) {
  * route, and because the bar above a screen has to be told separately — the
  * one place this could drift out of step with the screens themselves.
  */
-const WIDE = ['/words', '/vocabulary', '/learn', '/stats', '/tones', '/achievements'];
+const WIDE = ['/words', '/vocabulary', '/learn', '/stats', '/tones', '/achievements', '/lesson'];
 
 const OPEN = new Set(['', '/', '/sign-in', '/upcoming']);
 

@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
+import { brush, cubic, loaded, type Brush, type Point } from './brush';
 import type { LanguageCode } from '@language-srs/core';
 
 /**
@@ -15,11 +16,9 @@ import type { LanguageCode } from '@language-srs/core';
  * fonts for the reason the logo is — a path renders the same on every machine,
  * and a glyph renders as an empty box on any machine without the font.
  *
- * The roughness is a filter, not a drawing. Each shape is a clean geometric
- * path that a turbulence filter then frays at the edges, which is what makes
- * a stroke read as ink that soaked into paper rather than as a vector line —
- * and it means the stroke can still be animated as a line, by its dash
- * offset, so it visibly gets drawn.
+ * A stroke is a shape, not a roughened line: see `brush.ts`. The seal is the
+ * one thing that is still frayed by a filter, because a seal is pressed and
+ * a pressing is never clean.
  */
 
 /** The filters, mounted once. Everything below refers to them by id. */
@@ -27,11 +26,6 @@ export function InkDefs() {
   return (
     <svg className="ink-defs" aria-hidden="true" width="0" height="0">
       <defs>
-        {/* A brush edge: frayed, and uneven along its length. */}
-        <filter id="ink-brush" x="-10%" y="-40%" width="120%" height="180%">
-          <feTurbulence type="fractalNoise" baseFrequency="0.03 0.55" numOctaves="2" seed="7" result="grain" />
-          <feDisplacementMap in="SourceGraphic" in2="grain" scale="7" xChannelSelector="R" yChannelSelector="G" />
-        </filter>
         {/* A stamped edge: the seal never prints cleanly. */}
         <filter id="ink-seal" x="-10%" y="-10%" width="120%" height="120%">
           <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="3" result="grain" />
@@ -49,38 +43,87 @@ export function InkDefs() {
 }
 
 /**
- * The circle, drawn in one stroke and left open.
+ * A stroke, laid down.
  *
- * An ensō is painted in a single breath and is not corrected afterwards, so
- * it is never quite closed and never quite round. This one starts thick where
- * the brush lands and thins as it lifts — two overlaid strokes of different
- * lengths, because SVG has no way to taper one.
+ * The filled shape of the stroke, shown through a mask that is a fat line
+ * running down its spine. Animating that line's dash offset reveals the
+ * shape from one end to the other — so the stroke is tapered *and* drawn,
+ * which a stroked line on its own can only ever be one of.
  */
-export function Enso({ className }: { className?: string }) {
-  const path = 'M 152 38 C 96 10, 30 44, 26 108 C 22 172, 78 206, 132 192 C 186 178, 208 122, 186 76';
+export function Stroke({
+  shape,
+  className,
+  viewBox,
+  stretch = false,
+}: {
+  shape: Brush;
+  className?: string;
+  viewBox: string;
+  /** Let it fill a box of any proportion. For rules, not for circles. */
+  stretch?: boolean;
+}) {
+  const id = useId();
   return (
-    <svg className={`enso${className ? ` ${className}` : ''}`} viewBox="0 0 232 232" aria-hidden="true">
-      <g filter="url(#ink-brush)" fill="none" strokeLinecap="round">
-        <path className="enso__body" d={path} pathLength={1} strokeWidth={15} />
-        <path className="enso__load" d={path} pathLength={1} strokeWidth={24} />
-      </g>
+    <svg
+      className={`stroke${className ? ` ${className}` : ''}`}
+      viewBox={viewBox}
+      aria-hidden="true"
+      {...(stretch ? { preserveAspectRatio: 'none' } : {})}
+    >
+      <defs>
+        <mask id={id} maskUnits="userSpaceOnUse">
+          <path
+            className="stroke__reveal"
+            d={shape.spine}
+            pathLength={1}
+            fill="none"
+            stroke="#fff"
+            strokeWidth={shape.reach * 1.7}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </mask>
+      </defs>
+      <path className="stroke__ink" d={shape.outline} mask={`url(#${id})`} />
     </svg>
   );
 }
 
-/** One horizontal stroke, drawn left to right. Under a heading, or through a wrong answer. */
+/*
+ * The circle: one breath, never closed, never quite round.
+ *
+ * The brush lands at the upper right, heavy, and travels anticlockwise. It
+ * is lifted before it gets back to where it started, and by then it has
+ * nearly run dry — the gap and the thin tail are the same fact.
+ */
+const ENSO: Brush = (() => {
+  const points: Point[] = [];
+  const turns = 0.9;
+  for (let index = 0; index <= 72; index += 1) {
+    const along = index / 72;
+    const angle = -0.36 * Math.PI - along * turns * 2 * Math.PI;
+    // A hand does not hold a radius. It drifts out and comes back.
+    const radius = 84 + Math.sin(along * Math.PI * 1.6) * 5 - along * 3;
+    points.push([116 + Math.cos(angle) * radius, 116 + Math.sin(angle) * radius]);
+  }
+  return brush(points, loaded(11, 0.16));
+})();
+
+export function Enso({ className }: { className?: string }) {
+  return <Stroke shape={ENSO} viewBox="0 0 232 232" className={`enso${className ? ` ${className}` : ''}`} />;
+}
+
+const RULE: Brush = brush(cubic([6, 11], [70, 4], [160, 15], [234, 8], 28), loaded(4.2, 0.1));
+
+/** One horizontal stroke, laid left to right. */
 export function BrushRule({ className }: { className?: string }) {
   return (
-    <svg
-      className={`brushrule${className ? ` ${className}` : ''}`}
+    <Stroke
+      shape={RULE}
       viewBox="0 0 240 18"
-      preserveAspectRatio="none"
-      aria-hidden="true"
-    >
-      <g filter="url(#ink-brush)" fill="none" strokeLinecap="round">
-        <path d="M 6 10 C 60 5, 150 13, 234 8" pathLength={1} strokeWidth={7} />
-      </g>
-    </svg>
+      stretch
+      className={`brushrule${className ? ` ${className}` : ''}`}
+    />
   );
 }
 
