@@ -207,7 +207,7 @@ export function Lesson() {
 
   if (plan.steps.length === 0) {
     return (
-      <Screen>
+      <Screen wide>
         <div className="ink">
         <Title>Nothing to teach yet</Title>
         <Caption>
@@ -231,21 +231,34 @@ export function Lesson() {
    * chapter markers and the closing lines, so it drifted ahead of itself and
    * then sat pinned at the total for the last several screens.
    */
-  const done = plan.steps
-    .slice(0, index + 1)
-    .filter((each) => !['chapter', 'voice', 'again'].includes(each.kind)).length;
+  const counts = (each: LessonStep) => !['chapter', 'voice', 'again'].includes(each.kind);
+  const done = plan.steps.slice(0, index + 1).filter(counts).length;
+
+  /* Where each chapter begins, and where the paper is, as a share of the way. */
+  const stations = plan.steps.flatMap((each, at) => {
+    if (each.kind !== 'chapter' && each.kind !== 'paper') return [];
+    const before = plan.steps.slice(0, at).filter(counts).length;
+    return [
+      {
+        key: `${each.kind}-${at}`,
+        at: before / Math.max(plan.total, 1),
+        label: each.kind === 'chapter' ? each.point.form : '',
+        paper: each.kind === 'paper',
+      },
+    ];
+  });
 
   if (!step) {
     const missed = paper.filter((each) => !each.result.passed);
     const sat = paper.length > 0;
 
     return (
-      <Screen>
-        <div className="ink ink--end">
+      <Screen wide>
+        <div className={`ink ink--end ink--${code}`}>
         <InkDefs />
         {/* The sun has cleared the ridge. Petals only when there is something
             to mark — a sitting with work left to redo is not a celebration. */}
-        <InkScene progress={1} petals={missed.length === 0 ? 16 : 0} />
+        <InkScene code={code} progress={1} petals={missed.length === 0 ? 16 : 0} />
         {/*
           * The seal goes on last, and only on finished work.
           *
@@ -421,8 +434,8 @@ export function Lesson() {
   };
 
   return (
-    <Screen>
-      <div className={`ink ink--${step.kind}`}>
+    <Screen wide>
+      <div className={`ink ink--${step.kind} ink--${code}`}>
       <InkDefs />
       {/*
         * A few petals at the pauses and none while there is reading to do.
@@ -430,6 +443,7 @@ export function Lesson() {
         * explanation and a pleasure between two of them.
         */}
       <InkScene
+        code={code}
         progress={done / Math.max(plan.total, 1)}
         petals={step.kind === 'voice' ? 9 : step.kind === 'chapter' ? 4 : 0}
       />
@@ -444,6 +458,27 @@ export function Lesson() {
           </span>
         </div>
         <ProgressBar value={Math.min(done / Math.max(plan.total, 1), 1)} />
+        {/*
+          * The stations along the way.
+          *
+          * A bar says how much is left. It does not say what the sitting is
+          * made of — that there are three chapters, which one this is, and
+          * that a paper waits at the end. Marked on the line, the sitting
+          * reads as a route with places on it rather than as a quantity
+          * being used up.
+          */}
+        <div className="journey" aria-hidden="true">
+          {stations.map((station) => (
+            <span
+              key={station.key}
+              className={`journey__stop${station.at <= done / Math.max(plan.total, 1) ? ' journey__stop--passed' : ''}${station.paper ? ' journey__stop--paper' : ''}`}
+              style={{ left: `${station.at * 100}%` }}
+            >
+              <span className="journey__mark" />
+              <span className="journey__name">{station.label}</span>
+            </span>
+          ))}
+        </div>
       </Rise>
 
       {/*
@@ -472,7 +507,7 @@ export function Lesson() {
         />
       </Rise>
 
-      <Rise index={2}>
+      <Rise index={2} className="ink__foot">
         {step.kind === 'card' ? null : step.kind === 'check' ? (
           marked ? (
             failedHere ? (
@@ -555,7 +590,7 @@ function StepView({
 
     case 'teach':
       return (
-        <section className="teach">
+        <section className="teach teach--lead">
           <span className="teach__form">
             {step.point.form}
             <BrushRule />
@@ -568,7 +603,7 @@ function StepView({
 
     case 'examples':
       return (
-        <section className="teach">
+        <section className="teach teach--row">
           <Caption>In use</Caption>
           {step.point.examples.map((example) => (
             <div key={example.target} className="teach__example">
@@ -592,7 +627,7 @@ function StepView({
      */
     case 'background':
       return (
-        <section className="teach">
+        <section className="teach teach--row">
           {step.point.history ? (
             <div className="origin__section">
               <Caption>Where it comes from</Caption>
@@ -642,7 +677,7 @@ function StepView({
         (q) => answers[q.id] === q.options.find((o) => o.correct)?.id,
       ).length;
       return (
-        <section className="teach">
+        <section className="teach teach--sheet">
           <Caption>
             {marked
               ? `${right} of ${step.questions.length} right — ${Math.round((right / Math.max(step.questions.length, 1)) * 100)}%.`
@@ -741,7 +776,7 @@ function StepView({
 
     case 'check':
       return (
-        <section className="teach">
+        <section className="teach teach--sheet">
           <Caption>
             {marked
               ? `${step.questions.filter((q) => answers[q.id] === q.options.find((o) => o.correct)?.id).length} of ${step.questions.length} right.`
