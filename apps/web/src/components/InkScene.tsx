@@ -317,12 +317,22 @@ function islands(seed: number, height: number, count: number): string {
   const tower = (x: number, w: number, h: number, lean: number) => {
     const top = HEIGHT - h;
     const shoulder = HEIGHT - h * (0.62 + random() * 0.2);
-    const side = random() > 0.5 ? 1 : -1;
+    /*
+     * Mirrored whole, or not at all.
+     *
+     * The shoulder used to be put on either side of the summit by flipping
+     * one offset, which sent the outline back across itself whenever it
+     * landed on the left — a tower with a hooked claw at the top. Every
+     * offset is flipped together now, so the path always runs one way round.
+     */
+    const m = random() > 0.5 ? 1 : -1;
+    const X = (offset: number) => (x + m * offset + lean).toFixed(1);
+    const B = (offset: number) => (x + m * offset).toFixed(1);
     return (
-      `M ${(x - w / 2).toFixed(1)} ${HEIGHT} ` +
-      `C ${(x - w * 0.52).toFixed(1)} ${(HEIGHT - h * 0.6).toFixed(1)}, ${(x - w * 0.34 + lean).toFixed(1)} ${(top + h * 0.06).toFixed(1)}, ${(x - w * 0.1 + lean).toFixed(1)} ${top.toFixed(1)} ` +
-      `C ${(x + w * 0.06 + lean).toFixed(1)} ${(top - h * 0.02).toFixed(1)}, ${(x + side * w * 0.16 + lean).toFixed(1)} ${(shoulder - h * 0.06).toFixed(1)}, ${(x + side * w * 0.24 + lean).toFixed(1)} ${shoulder.toFixed(1)} ` +
-      `C ${(x + w * 0.4).toFixed(1)} ${(shoulder + h * 0.08).toFixed(1)}, ${(x + w * 0.52).toFixed(1)} ${(HEIGHT - h * 0.4).toFixed(1)}, ${(x + w / 2).toFixed(1)} ${HEIGHT} Z `
+      `M ${B(-w / 2)} ${HEIGHT} ` +
+      `C ${B(-w * 0.52)} ${(HEIGHT - h * 0.6).toFixed(1)}, ${X(-w * 0.34)} ${(top + h * 0.06).toFixed(1)}, ${X(-w * 0.1)} ${top.toFixed(1)} ` +
+      `C ${X(w * 0.04)} ${(top - h * 0.02).toFixed(1)}, ${X(w * 0.14)} ${(shoulder - h * 0.08).toFixed(1)}, ${X(w * 0.24)} ${shoulder.toFixed(1)} ` +
+      `C ${X(w * 0.38)} ${(shoulder + h * 0.1).toFixed(1)}, ${B(w * 0.52)} ${(HEIGHT - h * 0.4).toFixed(1)}, ${B(w / 2)} ${HEIGHT} Z `
     );
   };
 
@@ -427,10 +437,16 @@ function pavilion(x: number) {
   );
 }
 
-/** A junk: a deep hull and two ribbed sails. */
+/**
+ * A junk: a deep hull and two ribbed sails.
+ *
+ * Riding above the waterline. It was set ten units *below* the ground, where
+ * the near bank covered the hull, and what was left was two sails standing
+ * in the sea with nothing under them.
+ */
 function junk(x: number, scale = 1) {
   return (
-    <g key={`junk-${x}`} transform={`translate(${x} ${GROUND + 10}) scale(${scale * SCALE})`} className="inkscene__thing inkscene__thing--afloat">
+    <g key={`junk-${x}`} transform={`translate(${x} ${GROUND - 12}) scale(${scale * SCALE})`} className="inkscene__thing inkscene__thing--afloat">
       <path d="M -92 -22 Q -40 -8 30 -10 Q 80 -12 104 -34 L 86 -4 Q 0 14 -70 -2 Z" />
       <path d="M -26 -18 L -24 -150 L -20 -150 L -18 -18 Z" />
       <path d="M 40 -16 L 42 -112 L 46 -112 L 46 -16 Z" />
